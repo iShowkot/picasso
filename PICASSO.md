@@ -19,19 +19,23 @@ Per site: `~/.picasso/sites/<name>/{.picasso,.env,docker-compose.yml}`; compose 
 
 ## Prerequisites
 
-- macOS with **Docker Desktop installed AND running** (`docker info` must print Server details).
-  If it prints "Cannot connect to the Docker daemon", start it: `open -a Docker`, wait until the
-  window says "Engine running". `picasso` also tries `open -a Docker` itself and waits up to 90s.
-- Product zips (optional) in `~/Downloads/joomla`: `easystore_pro_*.zip` (or `_free_`),
-  `com_sppagebuilder_pro_*.zip` (or `_free_`). Override with `--zips=/path`.
+- Host needs only **bash, curl and Docker** (macOS or Linux; Windows via WSL). No Node, Homebrew or python3 required.
+- Docker: if missing, `picasso rise` offers to download and install it (Homebrew cask if present, otherwise the
+  Docker.dmg from docker.com; Linux uses get.docker.com with sudo). On first launch Docker Desktop shows terms and a
+  helper/password prompt that a human must accept once. If Docker is installed but stopped, picasso starts it
+  (`open -a Docker`) and waits (up to 90s, 5 min right after a fresh install).
+- Product zips (not in the repo; licensed) in `~/Downloads/joomla`: `com_sppagebuilder_free*`, `com_sppagebuilder_pro*`,
+  `easystore_free*`, `easystore_pro*` (.zip). Override with `--zips=/path`.
 
 ## Install (once)
 
 ```
-bash <folder-with-picasso>/picasso install     # copies to ~/.picasso, adds alias to ~/.zshrc
+bash <folder-with-picasso>/picasso install     # copies to ~/.picasso, adds alias to ~/.zshrc (and ~/.bashrc if present)
 # then open a NEW terminal tab (or: source ~/.zshrc)
 picasso roll
 ```
+
+Or from GitHub: `curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash`. Update later with `picasso update`.
 
 ## Commands
 
@@ -55,7 +59,7 @@ picasso preset [name] [a,b,c]   # list / show / save reusable plugin lists, used
   EasyStore Free, EasyStore Pro (each newest matching zip in the zips folder, Free first so Pro installs over it),
   Helix Ultimate (template + system plugin; local `plg_system_helixultimate*.zip` / `helixultimate_template*.zip` in the zips
   folder win, otherwise the newest normal `vX.Y.Z` GitHub release of JoomShaper/helix-ultimate is downloaded, skipping
-  `j3`/`security` builds; needs python3 + internet), then makes Helix the default template and loads `seed.sql`
+  `j3`/`security` builds; needs internet; parsed with awk), then makes Helix the default template and loads `seed.sql`
   (4 categories, 3 brands, 3 tags, 12 products; some on sale/featured, one out of stock).
   Flags: `--bare` = plain Joomla only; `--no-seed` = skip dummy data; `--no-helix` = skip Helix; `--store` is accepted and ignored.
   The run ends with an "Installed" list and a "Needs attention" list: report both honestly.
