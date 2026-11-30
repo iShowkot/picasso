@@ -22,7 +22,7 @@ help() {
 cat <<'H'
 picasso — local sites that rise and burn on command
 
-  picasso rise jp <name>                 conjure Joomla with EVERYTHING: SP Page Builder Free+Pro, EasyStore Free+Pro,
+  picasso rise jm <name>                 conjure Joomla with EVERYTHING: SP Page Builder Free+Pro, EasyStore Free+Pro,
                                          Helix Ultimate, dummy shop data, 512 MB upload limits (no questions asked)
   picasso rise wp <name>                 conjure a WordPress site  (also: wordpress)
   picasso rise dr <name>                 conjure a Drupal site  (also: drupal; finish in its web installer)
@@ -175,7 +175,7 @@ wait_http() {  # url, seconds
 
 # ---------- rise ----------
 cmd_rise() {
-  [ $# -ge 2 ] || die "Usage: picasso rise jp|wp|dr <name>"
+  [ $# -ge 2 ] || die "Usage: picasso rise jm|wp|dr <name>"
   local type="$1" name="$2"; shift 2
   local store=0 zips="$ZIPS_DEFAULT"
   for a in "$@"; do
@@ -196,8 +196,8 @@ cmd_rise() {
   done
   check_name "$name"
   [ -e "$(site_dir "$name")" ] && die "'$name' already exists. Burn it first: picasso burn $name"
-  case "$type" in wp) type=wordpress ;; jp) type=joomla ;; dr) type=drupal ;; esac
-  case "$type" in joomla|wordpress|drupal) ;; *) die "Unknown kind '$type'. Choose jp (joomla), wp (wordpress) or dr (drupal)." ;; esac
+  case "$type" in wp) type=wordpress ;; jm) type=joomla ;; dr) type=drupal ;; esac
+  case "$type" in joomla|wordpress|drupal) ;; *) die "Unknown kind '$type'. Choose jm (joomla), wp (wordpress) or dr (drupal)." ;; esac
   if [ "$type" = wordpress ] && [ $ASK = 1 ] && [ -t 0 ]; then
     [ -d "$PRESETS" ] && [ -n "$(ls "$PRESETS" 2>/dev/null)" ] && echo "Presets you can use as @name: $(ls "$PRESETS" | tr '\n' ' ')"
     [ -z "$PLUGINS" ] && pick_plugins

@@ -40,7 +40,7 @@ Or from GitHub: `curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/m
 ## Commands
 
 ```
-picasso rise jp <name> [--bare] [--no-seed] [--no-helix] [--ext=a.zip,b.zip]   # Joomla 5 (jp = joomla), full stack by default
+picasso rise jm <name> [--bare] [--no-seed] [--no-helix] [--ext=a.zip,b.zip]   # Joomla 5 (jm = joomla), full stack by default
 picasso rise wp <name> [--plugins=a,b,@preset] [--theme=slug] [--preset=p] [--no-ask]   # WordPress (wp = wordpress)
 picasso rise dr <name>                                  # Drupal 10 (dr = drupal); finish in web installer
 picasso burn <name>        # delete containers + DB volume + files (asks: type the name)

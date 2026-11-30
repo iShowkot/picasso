@@ -4,7 +4,7 @@ Create and delete throwaway **Joomla, WordPress and Drupal** sites on your own c
 No agent, no Local app — just a command.
 
 ```
-picasso rise jp shop     # new Joomla site (SP Page Builder, EasyStore, Helix + dummy shop)
+picasso rise jm shop     # new Joomla site (SP Page Builder, EasyStore, Helix + dummy shop)
 picasso rise wp blog     # new WordPress site (asks which plugins)
 picasso burn shop        # delete it
 picasso                  # list what's running
