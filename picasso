@@ -226,24 +226,14 @@ INI
 
 # Resolve Helix Ultimate (template + plugin) zip URLs from GitHub, skipping Joomla 3 / security builds.
 helix_urls() {
-  command -v python3 >/dev/null 2>&1 || return 1
-  curl -fsS -m 30 "https://api.github.com/repos/JoomShaper/helix-ultimate/releases?per_page=30" 2>/dev/null | python3 -c '
-import sys, json, re
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    sys.exit(1)
-for r in d:
-    if not re.match(r"^v?\d+\.\d+\.\d+$", r.get("tag_name", "")):
-        continue
-    z = [a for a in r.get("assets", []) if a["name"].endswith(".zip") and not re.search(r"j3|security", a["name"], re.I)]
-    if not z:
-        continue
-    z.sort(key=lambda a: 0 if re.search(r"plugin|plg", a["name"], re.I) else 1)
-    for a in z:
-        print(a["browser_download_url"])
-    break
-'
+  curl -fsS -m 30 "https://api.github.com/repos/JoomShaper/helix-ultimate/releases?per_page=30" 2>/dev/null | awk '
+    /"tag_name"/ { if (n) exit; ok = ($0 ~ /"v?[0-9]+\.[0-9]+\.[0-9]+"/) }
+    /"browser_download_url"/ && ok {
+      u = $0; sub(/.*"browser_download_url": *"/, "", u); sub(/".*/, "", u)
+      c = split(u, parts, "/"); nm = tolower(parts[c])
+      if (nm ~ /\.zip$/ && nm !~ /j3|security/) { if (nm ~ /plugin|plg/) p[++np] = u; else o[++no] = u; n++ }
+    }
+    END { for (i = 1; i <= np; i++) print p[i]; for (i = 1; i <= no; i++) print o[i] }'
 }
 
 # Joomla unpacks a zip next to the zip itself, and /zips is mounted read-only,
@@ -337,7 +327,7 @@ EOF
           dc "$name" exec -T -u www-data web php cli/joomla.php extension:install --url="$u" \
             && installed="$installed\n   + ${u##*/}" || failed="$failed\n   - install failed: ${u##*/}"
         done
-        [ $any = 1 ] || failed="$failed\n   - Helix Ultimate: couldn't find a download (needs python3 + GitHub). Put the Helix zips in $zips and re-run"
+        [ $any = 1 ] || failed="$failed\n   - Helix Ultimate: couldn't find a download (needs internet access to GitHub). Put the Helix zips in $zips and re-run"
       fi
       # make Helix Ultimate the default site template (best effort)
       $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='helixultimate' AND type='plugin'" >/dev/null 2>&1
