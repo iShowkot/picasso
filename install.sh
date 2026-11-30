@@ -3,8 +3,10 @@
 set -e
 REPO="iShowkot/picasso"; BRANCH="main"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
-here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
-if [ -f "$here/picasso" ] && [ -f "$here/seed.sql" ]; then
+# Use local files only when this script is a real file (not piped from curl).
+here=""
+[ -f "${BASH_SOURCE[0]:-}" ] && here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "$here" ] && [ -f "$here/picasso" ] && [ -f "$here/seed.sql" ]; then
   src="$here"
 else
   src="$(mktemp -d)"

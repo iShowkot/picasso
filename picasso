@@ -5,7 +5,7 @@
 #   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
 set -u
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -599,12 +599,13 @@ cmd_sleep() { [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1";
 cmd_wake()  { [ $# -ge 1 ] || die "Usage: picasso wake <name>";  need_site "$1"; ensure_docker; dc "$1" start >/dev/null && echo "☀️  '$1' is awake → http://localhost:$(site_get "$1" PORT)"; open_site "$1"; echo; cmd_roll; }
 
 cmd_roll() {
-  local any=0
+  local any=0 up=0
+  docker info >/dev/null 2>&1 && up=1
   printf '%-16s %-10s %-27s %s\n' NAME KIND URL STATE
   for d in "$SITES"/*/; do
     [ -d "$d" ] || continue; any=1
     local n; n="$(basename "$d")"; local state="asleep"
-    if docker info >/dev/null 2>&1; then
+    if [ $up = 1 ]; then
       [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && state="awake"
     else state="(docker off)"; fi
     printf '%-16s %-10s %-27s %s\n' "$n" "$(site_get "$n" TYPE)" "http://localhost:$(site_get "$n" PORT)" "$state"
@@ -640,7 +641,7 @@ cmd_preset() {
 cmd_install() {
   local src; src="$(cd "$(dirname "$0")" && pwd)"
   mkdir -p "$SITES"
-  old_v="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"; cp "$src/picasso" "$PICASSO_HOME/picasso"; chmod +x "$PICASSO_HOME/picasso"
+  old_v="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"; cp "$src/picasso" "$PICASSO_HOME/picasso.new" && chmod +x "$PICASSO_HOME/picasso.new" && mv -f "$PICASSO_HOME/picasso.new" "$PICASSO_HOME/picasso"
   [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
   [ -f "$src/docs/picasso-command-guide.pdf" ] && cp "$src/docs/picasso-command-guide.pdf" "$PICASSO_HOME/guide.pdf"
   local rc
@@ -677,7 +678,7 @@ case "$cmd" in
   install) cmd_install ;;
   guide)   cmd_guide ;;
   version|--version|-v) echo "picasso $VERSION" ;;
-  update)  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash ;;
+  update)  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash; exit $? ;;
   help|-h|--help) help ;;
   *) echo "Unknown command '$cmd'"; help; exit 1 ;;
 esac
