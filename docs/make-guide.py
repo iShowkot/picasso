@@ -499,7 +499,7 @@ def page_two(k):
     textw = W - 2 * M - 52 * mm
     for a, b in [
         ("\"Docker isn't running\"", "Open the Docker app, wait a minute, try again."),
-        ("\"Docker isn't installed\"", "Answer Y and picasso installs it. Docker asks for your Mac password once."),
+        ("\"Installing Docker...\"", "Nothing to do. picasso installs it. Docker asks for your Mac password once."),
         ("\"lowercase letters, numbers and dashes only\"", "Use a plainer name:  nike  not  Nike.  No spaces."),
         ("\"already exists\"", "Pick another name, or burn the old site first."),
         ("\"command not found\"", "Open a new Terminal tab. Still stuck? Redo step 2 on page 1."),
