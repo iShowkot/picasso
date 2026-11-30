@@ -135,3 +135,9 @@ Joomla unpacks a package into a new folder next to the zip. `/zips` is mounted r
 `extension:install --path=/zips/x.zip` fails with only "Unable to install extension". picasso copies each
 zip to Joomla's `tmp/` first (`zip_install`) and installs from there. Helix works by `--url` because
 Joomla downloads it into `tmp/` itself.
+
+
+## Maintainer note: keep these in sync when commands change
+1. Edit `picasso` (help text + dispatcher) and bump `VERSION`.
+2. Update README.md / this file, and regenerate `docs/picasso-command-guide.pdf` (the command tables on pages 2-3).
+3. Push to `main`. Installed users run `picasso update` to receive the new script and PDF (`picasso guide` opens it).

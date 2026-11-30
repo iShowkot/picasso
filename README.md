@@ -26,7 +26,10 @@ Every new site opens in your browser already logged in. Test login: `admin` / `A
 Put your product zips (SP Page Builder Free/Pro, EasyStore Free/Pro) in `~/Downloads/joomla`,
 or pass `--zips=/path/to/folder`. Zips aren't included in this repo.
 
+## Printable guide
+[docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 4-page beginner-friendly command guide you can print. After install, run `picasso guide` to open it.
+
 ## Update
-Run `picasso update`.
+Run `picasso update`. It fetches the newest script and guide and prints `Updated picasso X -> Y`.
 
 Agent runbook: see [PICASSO.md](PICASSO.md).

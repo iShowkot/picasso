@@ -5,7 +5,9 @@
 #   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
 set -u
 
+VERSION="1.1.0"
 PICASSO_HOME="$HOME/.picasso"
+GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads/joomla"
 ADMIN_USER="admin"
@@ -33,7 +35,8 @@ picasso — local sites that rise and burn on command
   picasso live                           auto-refreshing list — keep it open in a spare Terminal tab
   picasso peek <name>                    open the site, already logged in (Joomla/WordPress)
 
-  picasso update                         get the latest picasso from GitHub
+  picasso update                         get the latest picasso + guide from GitHub
+  picasso guide                          open the printable PDF command guide
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
 Rise options:
@@ -637,8 +640,9 @@ cmd_preset() {
 cmd_install() {
   local src; src="$(cd "$(dirname "$0")" && pwd)"
   mkdir -p "$SITES"
-  cp "$src/picasso" "$PICASSO_HOME/picasso"; chmod +x "$PICASSO_HOME/picasso"
+  old_v="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"; cp "$src/picasso" "$PICASSO_HOME/picasso"; chmod +x "$PICASSO_HOME/picasso"
   [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
+  [ -f "$src/docs/picasso-command-guide.pdf" ] && cp "$src/docs/picasso-command-guide.pdf" "$PICASSO_HOME/guide.pdf"
   local rc
   for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
     [ "$rc" = "$HOME/.zshrc" ] || [ -f "$rc" ] || continue
@@ -647,7 +651,14 @@ cmd_install() {
       printf '\nalias picasso="$HOME/.picasso/picasso"  # picasso-alias\n' >> "$rc"
     fi
   done
+  [ -n "${old_v:-}" ] && [ "$old_v" != "$VERSION" ] && echo "✓ Updated picasso $old_v -> $VERSION"
   echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc or ~/.bashrc), then try:  picasso roll"
+}
+
+cmd_guide() {
+  local f="$PICASSO_HOME/guide.pdf"
+  [ -f "$f" ] || curl -fsSL "$GUIDE_URL" -o "$f" || die "Couldn't download the guide."
+  open "$f" 2>/dev/null || xdg-open "$f" 2>/dev/null || echo "Guide saved at: $f"
 }
 
 # ---------- dispatch ----------
@@ -664,6 +675,8 @@ case "$cmd" in
   peek)    cmd_peek "$@" ;;
   preset)  cmd_preset "$@" ;;
   install) cmd_install ;;
+  guide)   cmd_guide ;;
+  version|--version|-v) echo "picasso $VERSION" ;;
   update)  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash ;;
   help|-h|--help) help ;;
   *) echo "Unknown command '$cmd'"; help; exit 1 ;;

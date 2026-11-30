@@ -11,6 +11,7 @@ else
   echo "Downloading picasso..."
   curl -fsSL "$RAW/picasso" -o "$src/picasso"
   curl -fsSL "$RAW/seed.sql" -o "$src/seed.sql"
+  mkdir -p "$src/docs"; curl -fsSL "$RAW/docs/picasso-command-guide.pdf" -o "$src/docs/picasso-command-guide.pdf" || true
 fi
 command -v docker >/dev/null 2>&1 || echo "Note: Docker not found — picasso will offer to install it the first time you run: picasso rise ..."
 bash "$src/picasso" install
