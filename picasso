@@ -33,6 +33,7 @@ picasso — local sites that rise and burn on command
   picasso live                           auto-refreshing list — keep it open in a spare Terminal tab
   picasso peek <name>                    open the site, already logged in (Joomla/WordPress)
 
+  picasso update                         get the latest picasso from GitHub
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
 Rise options:
@@ -56,9 +57,11 @@ check_name() {
 }
 
 ensure_docker() {
+  command -v docker >/dev/null 2>&1 || die "Docker isn't installed. Get Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker info >/dev/null 2>&1 && return 0
   note "Docker isn't running — waking it up..."
-  open -a Docker 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
+  if [ "$(uname)" = Darwin ]; then open -a Docker 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
+  else die "Docker isn't running. Start it (e.g. sudo systemctl start docker) and retry."; fi
   local i=0
   until docker info >/dev/null 2>&1; do
     i=$((i+1)); [ $i -gt 45 ] && die "Docker didn't start within 90s. Open Docker Desktop and retry."
@@ -614,12 +617,15 @@ cmd_install() {
   mkdir -p "$SITES"
   cp "$src/picasso" "$PICASSO_HOME/picasso"; chmod +x "$PICASSO_HOME/picasso"
   [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
-  local rc="$HOME/.zshrc"
-  if grep -q '# forge-alias' "$rc" 2>/dev/null; then grep -v '# forge-alias' "$rc" > "$rc.tmp" && mv "$rc.tmp" "$rc"; fi
-  if ! grep -q '# picasso-alias' "$rc" 2>/dev/null; then
-    printf '\nalias picasso="$HOME/.picasso/picasso"  # picasso-alias\n' >> "$rc"
-  fi
-  echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc), then try:  picasso roll"
+  local rc
+  for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
+    [ "$rc" = "$HOME/.zshrc" ] || [ -f "$rc" ] || continue
+    if grep -q '# forge-alias' "$rc" 2>/dev/null; then grep -v '# forge-alias' "$rc" > "$rc.tmp" && mv "$rc.tmp" "$rc"; fi
+    if ! grep -q '# picasso-alias' "$rc" 2>/dev/null; then
+      printf '\nalias picasso="$HOME/.picasso/picasso"  # picasso-alias\n' >> "$rc"
+    fi
+  done
+  echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc or ~/.bashrc), then try:  picasso roll"
 }
 
 # ---------- dispatch ----------
@@ -636,6 +642,7 @@ case "$cmd" in
   peek)    cmd_peek "$@" ;;
   preset)  cmd_preset "$@" ;;
   install) cmd_install ;;
+  update)  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash ;;
   help|-h|--help) help ;;
   *) echo "Unknown command '$cmd'"; help; exit 1 ;;
 esac

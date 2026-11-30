@@ -27,6 +27,6 @@ Put your product zips (SP Page Builder Free/Pro, EasyStore Free/Pro) in `~/Downl
 or pass `--zips=/path/to/folder`. Zips aren't included in this repo.
 
 ## Update
-Run the install command again.
+Run `picasso update`.
 
 Agent runbook: see [PICASSO.md](PICASSO.md).
