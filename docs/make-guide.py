@@ -137,6 +137,8 @@ def confetti(k, x, y, s=1.0):
 
 
 def bubble(k, x, y, w, h, text, tail_x):
+    # keep the tail on the straight part of the bottom edge, clear of the rounded corners
+    tail_x = max(x + 5 * mm, min(tail_x, x + w - 14 * mm))
     k.setFillColor(colors.white); k.setStrokeColor(INK); k.setLineWidth(1.4)
     k.roundRect(x, y, w, h, 4 * mm, fill=1, stroke=1)
     p = k.beginPath(); p.moveTo(tail_x, y + 0.6); p.lineTo(tail_x + 8 * mm, y - 7 * mm); p.lineTo(tail_x + 9 * mm, y + 0.6); p.close()
