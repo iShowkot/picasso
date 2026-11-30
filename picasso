@@ -5,11 +5,11 @@
 #   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
 set -u
 
-VERSION="1.1.1"
+VERSION="1.2.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
-ZIPS_DEFAULT="$HOME/Downloads/joomla"
+ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
 ADMIN_USER="admin"
 ADMIN_PASS="Admin#Test12345"
 ADMIN_MAIL="admin@example.com"
@@ -40,18 +40,21 @@ picasso — local sites that rise and burn on command
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
 Rise options:
-  --plugins=a,b,@preset   WordPress plugins to install & activate (slugs, URLs, or zip names in your zips folder)
+  --plugins=a,b,@preset   WordPress plugins: menu keys (tutor, kirki, growfund...), wordpress.org slugs, URLs or zip names
   --theme=slug            WordPress theme to install & activate
   --preset=name           same as --plugins=@name
   --bare                  Joomla only: plain Joomla, none of the extensions
   --no-seed / --no-helix  Joomla: skip the dummy data / skip Helix Ultimate
-  --ext=a.zip,b.zip       Joomla: extra extensions (zip files from your zips folder)
+  --ext=a.zip,b.zip       Joomla: extra extensions (zip file names found in Downloads)
   --no-ask                don't prompt for plugins/theme
   --no-open               don't open the browser when the site is ready
   (WordPress shows a plugin menu + theme question when you don't pass them;
-   edit the menu in ~/.picasso/catalog.txt — one 'slug|Label' per line)
+   add extra menu items in ~/.picasso/catalog.txt — one 'slug|Label' per line)
 
-Other:  --zips=/path/to/folder   (where the Joomla product zips live; default ~/Downloads/joomla)
+Product zips: picasso searches ~/Downloads (and folders inside it) and always uses the NEWEST build of each
+product (highest version in the file name, then newest download). Tutor LMS, Kirki and Growfund also install
+their Pro zip. Joomla always installs SP Page Builder Free+Pro and EasyStore Free+Pro this way.
+  --zips=/path/to/folder   search this folder instead of ~/Downloads
 H
 }
 
@@ -104,36 +107,123 @@ ensure_docker() {
   done
 }
 
-CATALOG="$PICASSO_HOME/catalog.txt"
-ensure_catalog() {
-  [ -f "$CATALOG" ] && return
-  mkdir -p "$PICASSO_HOME"
-  cat > "$CATALOG" <<'CAT'
-kirki-ecommerce|Kirki eCommerce
-tutor|Tutor LMS
-fluent-cart|FluentCart
-woocommerce|WooCommerce
-surecart|SureCart
-CAT
+# ---------- product zips: find the newest build anywhere in Downloads ----------
+# Built-in WordPress products: key|Label|zip name stems|pro ("pro" = also install the Pro add-on)
+PRODUCTS='kirki-ecommerce|Kirki eCommerce|kirki-ecommerce kirki-e-commerce|-
+tutor|Tutor LMS|tutor tutor-lms tutorlms|pro
+kirki|Kirki|kirki|pro
+growfund|Growfund|growfund|pro
+fluent-cart|FluentCart|fluent-cart fluentcart|-
+woocommerce|WooCommerce|woocommerce|-
+surecart|SureCart|surecart|-'
+CATALOG="$PICASSO_HOME/catalog.txt"   # optional extra menu items, one 'slug|Label' per line
+ZIPSRC="$ZIPS_DEFAULT"; ZIPINDEX=""
+
+file_mtime() { if [ "$(uname)" = Darwin ]; then stat -f %m "$1"; else stat -c %Y "$1"; fi 2>/dev/null || echo 0; }
+
+# One line per zip: <stem> TAB <sort key> TAB <path>. The stem is the file name without its
+# version ("tutor-pro-3.2.1 (1).zip" -> "tutor-pro"); the key sorts by version, then download time.
+zip_index() {
+  [ -n "$ZIPINDEX" ] && return
+  ZIPINDEX="$(find "$ZIPSRC" -maxdepth 3 -type f -iname '*.zip' 2>/dev/null | while IFS= read -r f; do
+      printf '%s\t%s\n' "$(file_mtime "$f")" "$f"; done | awk -F'\t' '
+    {
+      n = $2; sub(/.*\//, "", n); n = tolower(n); sub(/\.zip$/, "", n); sub(/ *\([0-9]+\)$/, "", n)
+      gsub(/[_ ]+/, "-", n); stem = n; ver = ""
+      if (match(n, /[-.]v?[0-9]/)) { stem = substr(n, 1, RSTART - 1); ver = substr(n, RSTART + 1) }
+      k = ""; pre = 9; pn = 0
+      if (match(ver, /[0-9]+(\.[0-9]+)*/)) {
+        c = split(substr(ver, RSTART, RLENGTH), a, "."); rest = substr(ver, RSTART + RLENGTH)
+        for (i = 1; i <= 4; i++) k = k sprintf("%06d", (i <= c ? a[i] : 0))
+        if (rest ~ /alpha|dev/) pre = 1; else if (rest ~ /beta/) pre = 2; else if (rest ~ /rc/) pre = 3
+        if (pre < 9 && match(rest, /[0-9]+/)) pn = substr(rest, RSTART, RLENGTH)
+      } else k = "000000000000000000000000"
+      printf "%s\t%s%d%04d%012d\t%s\n", stem, k, pre, pn, $1, $2
+    }')"
+  [ -n "$ZIPINDEX" ] || ZIPINDEX=" "
+}
+
+latest_zip() {  # "stem1 stem2 ..." -> path of the newest matching zip (or nothing)
+  zip_index
+  printf '%s\n' "$ZIPINDEX" | awk -F'\t' -v want=" $1 " 'index(want, " " $1 " ") { print $2 "\t" $3 }' \
+    | sort | tail -1 | cut -f2-
+}
+
+pro_stems() { local s out=""; for s in $1; do out="$out $s-pro ${s}pro"; done; echo $out; }
+
+find_zip() {  # a path, or a zip file name to look up in Downloads -> path (newest if several)
+  [ -f "$1" ] && { echo "$1"; return; }
+  zip_index
+  local b; b="$(basename "$1" | tr 'A-Z' 'a-z')"
+  printf '%s\n' "$ZIPINDEX" | awk -F'\t' -v b="$b" '{ n = $3; sub(/.*\//, "", n); if (tolower(n) == b) print $2 "\t" $3 }' \
+    | sort | tail -1 | cut -f2-
+}
+
+stage_zip() {  # site path -> copies the zip into the site's zips folder (mounted as /zips), prints its name there
+  local b; b="$(basename "$2" | sed 's/[^A-Za-z0-9._-]/-/g')"
+  mkdir -p "$(site_dir "$1")/zips" && cp "$2" "$(site_dir "$1")/zips/$b" && echo "$b"
+}
+
+product_lines() {  # built-ins, then extra 'slug|Label' lines from catalog.txt
+  printf '%s\n' "$PRODUCTS"
+  [ -f "$CATALOG" ] || return 0
+  local slug label
+  while IFS='|' read -r slug label; do
+    [ -z "$slug" ] && continue
+    printf '%s\n' "$PRODUCTS" | grep -q "^$slug|" && continue
+    printf '%s|%s|%s|-\n' "$slug" "${label:-$slug}" "$slug"
+  done < "$CATALOG"
+}
+
+product_where() {  # key -> short "what will be installed" text for the menu
+  local line stems pro f p out
+  line="$(product_lines | grep "^$1|")"; stems="$(echo "$line" | cut -d'|' -f3)"; pro="$(echo "$line" | cut -d'|' -f4)"
+  f="$(latest_zip "$stems")"; [ -n "$f" ] && out="$(basename "$f")" || out="wordpress.org"
+  if [ "$pro" = pro ]; then
+    p="$(latest_zip "$(pro_stems "$stems")")"
+    [ -n "$p" ] && out="$out + $(basename "$p")" || out="$out + Pro zip NOT FOUND"
+  fi
+  echo "$out"
+}
+
+# WordPress: one menu item -> the install sources, free first, then Pro (newest builds)
+wp_sources() {  # site token
+  local n="$1" t="$2" line stems pro f p
+  case "$t" in
+    http*://*) echo "$t"; return ;;
+    *.zip) f="$(find_zip "$t")"; [ -n "$f" ] && echo "/zips/$(stage_zip "$n" "$f")" || echo "!! zip not found in $ZIPSRC: $t" >&2; return ;;
+  esac
+  line="$(product_lines | grep "^$t|")"
+  if [ -n "$line" ]; then stems="$(echo "$line" | cut -d'|' -f3)"; pro="$(echo "$line" | cut -d'|' -f4)"
+  else stems="$t"; pro="-"; fi
+  f="$(latest_zip "$stems")"
+  if [ -n "$f" ]; then note "Newest build found: $(basename "$f")" >&2; echo "/zips/$(stage_zip "$n" "$f")"
+  else echo "$t"; fi
+  if [ "$pro" = pro ]; then
+    p="$(latest_zip "$(pro_stems "$stems")")"
+    if [ -n "$p" ]; then note "Newest Pro build found: $(basename "$p")" >&2; echo "/zips/$(stage_zip "$n" "$p")"
+    else echo "!! $(echo "$line" | cut -d'|' -f2) Pro: no zip found in $ZIPSRC — installing the free version only" >&2; fi
+  fi
 }
 
 # numbered menu -> sets PLUGINS
 pick_plugins() {
-  ensure_catalog
   echo
-  echo "Which plugins should rise with this site?"
-  local i=0 slug label
-  while IFS='|' read -r slug label; do
-    [ -z "$slug" ] && continue
-    i=$((i+1)); printf '  %d) %s\n' "$i" "$label"
-  done < "$CATALOG"
+  echo "Which plugins should rise with this site?  (newest builds in $ZIPSRC are used automatically)"
+  local i=0 key label stems pro
+  while IFS='|' read -r key label stems pro; do
+    i=$((i+1)); [ "$pro" = pro ] && label="$label + Pro"
+    printf '  %d) %-24s %s\n' "$i" "$label" "$(product_where "$key")"
+  done <<EOF
+$(product_lines)
+EOF
   echo "  a) all     Enter) none     or type extra slugs / @presets"
   printf "Pick (e.g. 1 3 4): "; read -r ans
-  local out="" t
+  local out="" t slug
   for t in $(echo "$ans" | tr ',' ' '); do
     case "$t" in
-      a|all) out="$out,$(cut -d'|' -f1 "$CATALOG" | grep -v '^$' | tr '\n' ',')" ;;
-      [0-9]*) slug="$(grep -v '^$' "$CATALOG" | sed -n "${t}p" | cut -d'|' -f1)"
+      a|all) out="$out,$(product_lines | cut -d'|' -f1 | tr '\n' ',')" ;;
+      [0-9]*) slug="$(product_lines | sed -n "${t}p" | cut -d'|' -f1)"
               [ -n "$slug" ] && out="$out,$slug" || echo "(no item $t — skipped)" ;;
       *) out="$out,$t" ;;
     esac
@@ -197,6 +287,7 @@ cmd_rise() {
       *) die "Unknown option $a" ;;
     esac
   done
+  ZIPSRC="$zips"
   check_name "$name"
   [ -e "$(site_dir "$name")" ] && die "'$name' already exists. Burn it first: picasso burn $name"
   case "$type" in wp) type=wordpress ;; jm) type=joomla ;; dr) type=drupal ;; esac
@@ -212,8 +303,9 @@ cmd_rise() {
   mkdir -p "$dir"
   local token; token="$(new_token)"
   printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\n' "$type" "$port" "$token" > "$dir/.picasso"
-  [ -d "$zips" ] || zips="$dir"
-  printf 'PORT=%s\nSITE_NAME=%s\nZIPS=%s\n' "$port" "$name" "$zips" > "$dir/.env"
+  [ -d "$zips" ] || echo "!! Folder not found: $zips — product zips can't be picked up"
+  mkdir -p "$dir/zips"   # only the chosen builds are copied here; the container sees just this folder
+  printf 'PORT=%s\nSITE_NAME=%s\nZIPS=%s\n' "$port" "$name" "$dir/zips" > "$dir/.env"
   cat > "$dir/php-picasso.ini" <<'INI'
 upload_max_filesize=512M
 post_max_size=512M
@@ -242,8 +334,8 @@ helix_urls() {
 # Joomla unpacks a zip next to the zip itself, and /zips is mounted read-only,
 # so copy each zip into Joomla's writable tmp folder first.
 zip_install() {
-  local n="$1" f="$2" t; t="/var/www/html/tmp/picasso_$(basename "$f")"
-  dc "$n" exec -T -u www-data web cp "/zips/$(basename "$f")" "$t" || return 1
+  local n="$1" b="$2" t; t="/var/www/html/tmp/picasso_$2"
+  dc "$n" exec -T -u www-data web cp "/zips/$b" "$t" || return 1
   dc "$n" exec -T -u www-data web php cli/joomla.php extension:install --path="$t"
   local rc=$?
   dc "$n" exec -T -u www-data web rm -f "$t"
@@ -304,22 +396,25 @@ EOF
 
   local failed="" installed=""
   if [ "$BARE" = 0 ]; then
-    local pat f
-    for pat in "com_sppagebuilder_free*.zip" "com_sppagebuilder_pro*.zip" "easystore_free*.zip" "easystore_pro*.zip"; do
-      f="$(ls "$zips"/$pat 2>/dev/null | sort | tail -1)"
-      if [ -z "$f" ]; then failed="$failed\n   - not found in $zips: $pat"; continue; fi
-      note "Installing $(basename "$f")"
-      if zip_install "$name" "$f"; then
+    local st f b
+    for st in com-sppagebuilder-free com-sppagebuilder-pro easystore-free easystore-pro; do
+      f="$(latest_zip "$st")"
+      if [ -z "$f" ]; then failed="$failed\n   - no $(echo "$st" | tr - _)*.zip found in $ZIPSRC"; continue; fi
+      note "Installing $(basename "$f")  (newest build found)"
+      b="$(stage_zip "$name" "$f")" || { failed="$failed\n   - couldn't copy $(basename "$f")"; continue; }
+      if zip_install "$name" "$b"; then
         installed="$installed\n   + $(basename "$f")"
       else failed="$failed\n   - install failed: $(basename "$f")"; fi
     done
 
     if [ "$NOHELIX" = 0 ]; then
-      local hl; hl="$(ls "$zips"/plg_system_helixultimate*.zip "$zips"/helix_ultimate_plugin*.zip "$zips"/helixultimate_template*.zip 2>/dev/null | grep -vi 'j3' | sort)"
-      if [ -n "$hl" ]; then
-        for f in $hl; do
+      local hl hp; hp="$(latest_zip "plg-system-helixultimate helix-ultimate-plugin")"
+      hl="$(latest_zip "helixultimate-template helix-ultimate-template")"
+      if [ -n "$hp$hl" ]; then
+        for f in "$hp" "$hl"; do
+          [ -n "$f" ] || continue
           note "Installing $(basename "$f")"
-          zip_install "$name" "$f" \
+          b="$(stage_zip "$name" "$f")" && zip_install "$name" "$b" \
             && installed="$installed\n   + $(basename "$f")" || failed="$failed\n   - install failed: $(basename "$f")"
         done
       else
@@ -330,7 +425,7 @@ EOF
           dc "$name" exec -T -u www-data web php cli/joomla.php extension:install --url="$u" \
             && installed="$installed\n   + ${u##*/}" || failed="$failed\n   - install failed: ${u##*/}"
         done
-        [ $any = 1 ] || failed="$failed\n   - Helix Ultimate: couldn't find a download (needs internet access to GitHub). Put the Helix zips in $zips and re-run"
+        [ $any = 1 ] || failed="$failed\n   - Helix Ultimate: couldn't find a download (needs internet access to GitHub). Put the Helix zips in $ZIPSRC and re-run"
       fi
       # make Helix Ultimate the default site template (best effort)
       $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='helixultimate' AND type='plugin'" >/dev/null 2>&1
@@ -352,9 +447,9 @@ EOF
 
     local e
     for e in $(echo "$EXTS" | tr ',' ' '); do
-      [ -f "$zips/$(basename "$e")" ] || { failed="$failed\n   - not found: $e"; continue; }
-      note "Extension: $(basename "$e")"
-      zip_install "$name" "$e" \
+      f="$(find_zip "$e")"; [ -n "$f" ] || { failed="$failed\n   - not found in $ZIPSRC: $e"; continue; }
+      note "Extension: $(basename "$f")"
+      b="$(stage_zip "$name" "$f")" && zip_install "$name" "$b" \
         && installed="$installed\n   + $(basename "$e")" || failed="$failed\n   - install failed: $e"
     done
   fi
@@ -428,14 +523,16 @@ EOF
     sleep 3
   done
   dc "$name" run --rm -T cli wp rewrite structure '/%postname%/' >/dev/null 2>&1
-  local t src
+  local t src f
   for t in $(echo "$THEMES" | tr ',' ' '); do
-    src="$t"; [ -f "$zips/$(basename "$t")" ] && case "$t" in *.zip) src="/zips/$(basename "$t")" ;; esac
+    src="$t"
+    case "$t" in *.zip) f="$(find_zip "$t")"; [ -n "$f" ] && src="/zips/$(stage_zip "$name" "$f")" ;; esac
     note "Theme: $t"; dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
   done
   for t in $(echo "$PLUGINS" | tr ',' ' '); do
-    src="$t"; case "$t" in *.zip) [ -f "$zips/$(basename "$t")" ] && src="/zips/$(basename "$t")" ;; esac
-    note "Plugin: $t"; dc "$name" run --rm -T cli wp plugin install "$src" --activate || echo "!! plugin '$t' failed"
+    for src in $(wp_sources "$name" "$t"); do
+      note "Plugin: ${src##*/}"; dc "$name" run --rm -T cli wp plugin install "$src" --activate || echo "!! plugin '${src##*/}' failed"
+    done
   done
   wordpress_autologin "$name" "$(site_get "$name" TOKEN)" || echo "!! auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
   rose "$name"

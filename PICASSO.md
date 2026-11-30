@@ -141,3 +141,15 @@ Joomla downloads it into `tmp/` itself.
 1. Edit `picasso` (help text + dispatcher) and bump `VERSION`.
 2. Update README.md / this file, and regenerate `docs/picasso-command-guide.pdf` (run the generator; page 1 = core commands, page 2 = extras).
 3. Push to `main`. Installed users run `picasso update` to receive the new script and PDF (`picasso guide` opens it).
+
+
+## Product zips: newest build, automatic
+- Search root: `~/Downloads` (3 folders deep), or `--zips=`. Each zip's name is split into a stem and a version
+  (`tutor-pro-3.3.0 (1).zip` -> stem `tutor-pro`, version 3.3.0). Exact stem match only, so
+  `tutor-lms-elementor-addons` never counts as Tutor LMS.
+- Newest = highest version (alpha < beta < rc < release), then newest file date.
+- Only the chosen builds are copied into `~/.picasso/sites/<name>/zips`, which is what the container sees as `/zips`.
+- Joomla stems: `com-sppagebuilder-free/pro`, `easystore-free/pro`, Helix `plg-system-helixultimate`, `helixultimate-template`.
+- WordPress products are the `PRODUCTS` table at the top of the script: `key|Label|stems|pro`. A `pro` product also
+  installs `<stem>-pro`; if that zip is missing it warns and installs the free one. Free falls back to wordpress.org (`key`).
+- Add a product: add a line to `PRODUCTS`, bump `VERSION`, regenerate the PDF with `python3 docs/make-guide.py`.

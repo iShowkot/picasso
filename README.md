@@ -22,9 +22,17 @@ picasso                  # list what's running
 
 Every new site opens in your browser already logged in. Test login: `admin` / `Admin#Test12345`.
 
-## Joomla products
-Put your product zips (SP Page Builder Free/Pro, EasyStore Free/Pro) in `~/Downloads/joomla`,
-or pass `--zips=/path/to/folder`. Zips aren't included in this repo.
+## Product zips (automatic)
+Keep product zips anywhere in `~/Downloads` (subfolders are fine). picasso finds them by name and always
+uses the **newest build**: highest version in the file name, then the newest download.
+
+- **Joomla:** SP Page Builder Free + Pro, EasyStore Free + Pro are installed every time.
+- **WordPress menu:** Tutor LMS, Kirki and Growfund install the free plugin *and* their Pro zip.
+  Kirki eCommerce, FluentCart, WooCommerce and SureCart install on their own.
+  If there's no local zip for the free plugin, it comes from wordpress.org.
+
+The menu shows which file it will use next to each item. Use `--zips=/other/folder` to search somewhere else.
+Licensed zips aren't included in this repo.
 
 ## Printable guide
 [docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 2-page beginner command guide you can print. After install, run `picasso guide` to open it.
