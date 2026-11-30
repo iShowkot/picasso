@@ -12,7 +12,7 @@ picasso                  # list what's running
 
 ## Install (macOS / Linux)
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and open it once.
+1. Docker is needed — if it's missing, picasso offers to download and install it for you on first use (or install [Docker Desktop](https://www.docker.com/products/docker-desktop/) yourself).
 2. In Terminal:
    ```
    curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash

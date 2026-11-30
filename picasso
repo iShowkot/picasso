@@ -56,15 +56,47 @@ check_name() {
   [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "Site names: lowercase letters, numbers and dashes only (got '$1')."
 }
 
+install_docker() {
+  echo "Docker isn't installed. picasso can download and install it for you."
+  if [ "${PICASSO_YES:-0}" != 1 ]; then
+    printf "Install Docker now? [Y/n] "; local a; read -r a
+    case "$a" in n|N|no|NO) die "Docker is required. Get it at https://www.docker.com/products/docker-desktop/" ;; esac
+  fi
+  if [ "$(uname)" = Darwin ]; then
+    if command -v brew >/dev/null 2>&1; then
+      note "Installing Docker Desktop with Homebrew..."
+      brew install --cask docker || die "Homebrew couldn't install Docker."
+    else
+      local arch=amd64 dmg="/tmp/picasso-Docker.dmg" mnt="/tmp/picasso-docker-mnt"
+      [ "$(uname -m)" = arm64 ] && arch=arm64
+      note "Downloading Docker Desktop ($arch, ~600 MB)..."
+      curl -fL --progress-bar -o "$dmg" "https://desktop.docker.com/mac/main/$arch/Docker.dmg" || die "Download failed."
+      mkdir -p "$mnt"; hdiutil attach -nobrowse -quiet -mountpoint "$mnt" "$dmg" || die "Couldn't open the Docker download."
+      note "Copying Docker to Applications (may ask for your Mac password)..."
+      cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || sudo cp -R "$mnt/Docker.app" /Applications/ || die "Couldn't copy Docker.app."
+      hdiutil detach -quiet "$mnt"; rm -f "$dmg"
+    fi
+    echo "! First launch: Docker Desktop will ask you to accept its terms and allow its helper (Mac password). Do that once, then picasso carries on."
+    DOCKER_WAIT=150
+  else
+    note "Installing Docker Engine (needs sudo)..."
+    curl -fsSL https://get.docker.com | sudo sh || die "Docker install failed."
+    sudo usermod -aG docker "$USER" 2>/dev/null
+    echo "! Log out and back in once so your user can use Docker, then re-run."
+  fi
+}
+
 ensure_docker() {
-  command -v docker >/dev/null 2>&1 || die "Docker isn't installed. Get Docker Desktop: https://www.docker.com/products/docker-desktop/"
+  if ! command -v docker >/dev/null 2>&1 && [ ! -d /Applications/Docker.app ]; then install_docker; fi
+  command -v docker >/dev/null 2>&1 || export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
+  command -v docker >/dev/null 2>&1 || die "Docker still isn't available. Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker info >/dev/null 2>&1 && return 0
   note "Docker isn't running — waking it up..."
   if [ "$(uname)" = Darwin ]; then open -a Docker 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
   else die "Docker isn't running. Start it (e.g. sudo systemctl start docker) and retry."; fi
   local i=0
   until docker info >/dev/null 2>&1; do
-    i=$((i+1)); [ $i -gt 45 ] && die "Docker didn't start within 90s. Open Docker Desktop and retry."
+    i=$((i+1)); [ $i -gt "${DOCKER_WAIT:-45}" ] && die "Docker didn't start in time. Open Docker Desktop and retry."
     sleep 2
   done
 }

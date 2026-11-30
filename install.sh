@@ -12,5 +12,5 @@ else
   curl -fsSL "$RAW/picasso" -o "$src/picasso"
   curl -fsSL "$RAW/seed.sql" -o "$src/seed.sql"
 fi
-command -v docker >/dev/null 2>&1 || echo "! Docker isn't installed yet — get Docker Desktop: https://www.docker.com/products/docker-desktop/"
+command -v docker >/dev/null 2>&1 || echo "Note: Docker not found — picasso will offer to install it the first time you run: picasso rise ..."
 bash "$src/picasso" install
