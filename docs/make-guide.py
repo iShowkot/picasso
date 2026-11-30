@@ -77,7 +77,7 @@ def build(path):
     # ---------- page 2
     title(k, H-30*mm, "A little more", "You do not need this page on day one.")
     y = H-52*mm; heading(k, y, "More commands"); y -= 6*mm
-    for cmd, say, col in [("picasso rise dr shop", "Make a Drupal site", GRN), ("picasso live", "A list that refreshes by itself", ACC),
+    for cmd, say, col in [("picasso rise dr shop", "Make a Drupal site (finish in the browser)", GRN), ("picasso live", "A list that refreshes by itself", ACC),
                           ("picasso guide", "Open this guide", ACC), ("picasso update", "Get the newest picasso", ACC),
                           ("picasso help", "Show every command and option", ACC), ("picasso scorch", "Delete ALL sites (asks first)", RED)]:
         y = card(k, y, cmd, say, col, h=12.5*mm)

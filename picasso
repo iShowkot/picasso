@@ -1,11 +1,10 @@
 #!/bin/bash
-# picasso — conjure and destroy throwaway local sites with Docker.
-#   picasso rise joomla|wordpress|drupal <name> [--store]
-#   picasso burn <name>      picasso scorch (burn all)
-#   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
+# picasso — create and delete throwaway local Joomla / WordPress / Drupal sites with Docker.
+#   picasso rise jm|wp|dr <name>   picasso burn <name>   picasso sleep|wake <name>   picasso roll
+#   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.2.1"
+VERSION="1.2.2"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -270,10 +269,9 @@ wait_http() {  # url, seconds
 cmd_rise() {
   [ $# -ge 2 ] || die "Usage: picasso rise jm|wp|dr <name>"
   local type="$1" name="$2"; shift 2
-  local store=0 zips="$ZIPS_DEFAULT"
+  local zips="$ZIPS_DEFAULT"
   for a in "$@"; do
     case "$a" in
-      --store) store=1 ;;   # kept for compatibility: Joomla now installs the full stack by default
       --bare) BARE=1 ;;
       --no-open) NOOPEN=1 ;;
       --no-seed) NOSEED=1 ;;
@@ -313,7 +311,7 @@ max_execution_time=600
 max_input_time=600
 max_input_vars=10000
 INI
-  "rise_$type" "$name" "$port" "$store" "$zips" || { echo; die "Rise failed. Clean up with: picasso burn $name"; }
+  "rise_$type" "$name" "$port" || { echo; die "Rise failed. Clean up with: picasso burn $name"; }
   open_site "$name"
   echo; cmd_roll
 }
@@ -342,7 +340,7 @@ zip_install() {
 }
 
 rise_joomla() {
-  local name="$1" port="$2" zips="$4" dir; dir="$(site_dir "$1")"
+  local name="$1" port="$2" dir; dir="$(site_dir "$1")"
   cat > "$dir/docker-compose.yml" <<EOF
 services:
   db:
@@ -466,7 +464,7 @@ EOF
 }
 
 rise_wordpress() {
-  local name="$1" port="$2" zips="$4" dir; dir="$(site_dir "$1")"
+  local name="$1" port="$2" dir; dir="$(site_dir "$1")"
   cat > "$dir/docker-compose.yml" <<EOF
 services:
   db:
@@ -729,13 +727,16 @@ cmd_preset() {
     for f in "$PRESETS"/*; do printf '@%-14s %s\n' "$(basename "$f")" "$(cat "$f")"; done; return
   fi
   local n="$1"; check_name "$n"
-  if [ $# -eq 1 ]; then [ -f "$PRESETS/$n" ] && cat "$PRESETS/$n" || die "No preset '$n'."; return; fi
+  if [ $# -eq 1 ]; then
+    [ -f "$PRESETS/$n" ] || die "No preset '$n'."
+    cat "$PRESETS/$n"; return
+  fi
   echo "$2" > "$PRESETS/$n"; echo "✓ preset @$n saved → use: picasso rise wp blog --preset=$n"
 }
 
 # ---------- install ----------
 cmd_install() {
-  local src; src="$(cd "$(dirname "$0")" && pwd)"
+  local src old_v; src="$(cd "$(dirname "$0")" && pwd)"
   mkdir -p "$SITES"
   old_v="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"; cp "$src/picasso" "$PICASSO_HOME/picasso.new" && chmod +x "$PICASSO_HOME/picasso.new" && mv -f "$PICASSO_HOME/picasso.new" "$PICASSO_HOME/picasso"
   [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
@@ -743,7 +744,6 @@ cmd_install() {
   local rc
   for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
     [ "$rc" = "$HOME/.zshrc" ] || [ -f "$rc" ] || continue
-    if grep -q '# forge-alias' "$rc" 2>/dev/null; then grep -v '# forge-alias' "$rc" > "$rc.tmp" && mv "$rc.tmp" "$rc"; fi
     if ! grep -q '# picasso-alias' "$rc" 2>/dev/null; then
       printf '\nalias picasso="$HOME/.picasso/picasso"  # picasso-alias\n' >> "$rc"
     fi

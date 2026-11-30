@@ -9,7 +9,7 @@ here=""
 if [ -n "$here" ] && [ -f "$here/picasso" ] && [ -f "$here/seed.sql" ]; then
   src="$here"
 else
-  src="$(mktemp -d)"
+  src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
   echo "Downloading picasso..."
   curl -fsSL "$RAW/picasso" -o "$src/picasso"
   curl -fsSL "$RAW/seed.sql" -o "$src/seed.sql"
