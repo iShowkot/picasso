@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.2.2"
+VERSION="1.2.3"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -62,11 +62,7 @@ check_name() {
 }
 
 install_docker() {
-  echo "Docker isn't installed. picasso can download and install it for you."
-  if [ "${PICASSO_YES:-0}" != 1 ]; then
-    printf "Install Docker now? [Y/n] "; local a; read -r a
-    case "$a" in n|N|no|NO) die "Docker is required. Get it at https://www.docker.com/products/docker-desktop/" ;; esac
-  fi
+  note "Docker isn't installed, so picasso is installing it now (one time only)..."
   if [ "$(uname)" = Darwin ]; then
     if command -v brew >/dev/null 2>&1; then
       note "Installing Docker Desktop with Homebrew..."
