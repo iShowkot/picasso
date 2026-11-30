@@ -1,0 +1,641 @@
+#!/bin/bash
+# picasso — conjure and destroy throwaway local sites with Docker.
+#   picasso rise joomla|wordpress|drupal <name> [--store]
+#   picasso burn <name>      picasso scorch (burn all)
+#   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
+set -u
+
+PICASSO_HOME="$HOME/.picasso"
+SITES="$PICASSO_HOME/sites"
+ZIPS_DEFAULT="$HOME/Downloads/joomla"
+ADMIN_USER="admin"
+ADMIN_PASS="Admin#Test12345"
+ADMIN_MAIL="admin@example.com"
+START_PORT=8081
+PRESETS="$PICASSO_HOME/presets"
+PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOHELIX=0; NOOPEN=0
+
+die()  { echo "✗ $*" >&2; exit 1; }
+note() { echo "→ $*"; }
+
+help() {
+cat <<'H'
+picasso — local sites that rise and burn on command
+
+  picasso rise jp <name>                 conjure Joomla with EVERYTHING: SP Page Builder Free+Pro, EasyStore Free+Pro,
+                                         Helix Ultimate, dummy shop data, 512 MB upload limits (no questions asked)
+  picasso rise wp <name>                 conjure a WordPress site  (also: wordpress)
+  picasso rise dr <name>                 conjure a Drupal site  (also: drupal; finish in its web installer)
+  picasso burn <name>                    destroy a site: containers, database, files
+  picasso scorch                         burn EVERY picasso site
+  picasso sleep <name> | picasso wake <name>   pause / resume a site (frees RAM while asleep)
+  picasso roll                           roll call: list all sites (also shown after every command; bare `picasso` too)
+  picasso live                           auto-refreshing list — keep it open in a spare Terminal tab
+  picasso peek <name>                    open the site, already logged in (Joomla/WordPress)
+
+  picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
+
+Rise options:
+  --plugins=a,b,@preset   WordPress plugins to install & activate (slugs, URLs, or zip names in your zips folder)
+  --theme=slug            WordPress theme to install & activate
+  --preset=name           same as --plugins=@name
+  --bare                  Joomla only: plain Joomla, none of the extensions
+  --no-seed / --no-helix  Joomla: skip the dummy data / skip Helix Ultimate
+  --ext=a.zip,b.zip       Joomla: extra extensions (zip files from your zips folder)
+  --no-ask                don't prompt for plugins/theme
+  --no-open               don't open the browser when the site is ready
+  (WordPress shows a plugin menu + theme question when you don't pass them;
+   edit the menu in ~/.picasso/catalog.txt — one 'slug|Label' per line)
+
+Other:  --zips=/path/to/folder   (where the Joomla product zips live; default ~/Downloads/joomla)
+H
+}
+
+check_name() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "Site names: lowercase letters, numbers and dashes only (got '$1')."
+}
+
+ensure_docker() {
+  docker info >/dev/null 2>&1 && return 0
+  note "Docker isn't running — waking it up..."
+  open -a Docker 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
+  local i=0
+  until docker info >/dev/null 2>&1; do
+    i=$((i+1)); [ $i -gt 45 ] && die "Docker didn't start within 90s. Open Docker Desktop and retry."
+    sleep 2
+  done
+}
+
+CATALOG="$PICASSO_HOME/catalog.txt"
+ensure_catalog() {
+  [ -f "$CATALOG" ] && return
+  mkdir -p "$PICASSO_HOME"
+  cat > "$CATALOG" <<'CAT'
+kirki-ecommerce|Kirki eCommerce
+tutor|Tutor LMS
+fluent-cart|FluentCart
+woocommerce|WooCommerce
+surecart|SureCart
+CAT
+}
+
+# numbered menu -> sets PLUGINS
+pick_plugins() {
+  ensure_catalog
+  echo
+  echo "Which plugins should rise with this site?"
+  local i=0 slug label
+  while IFS='|' read -r slug label; do
+    [ -z "$slug" ] && continue
+    i=$((i+1)); printf '  %d) %s\n' "$i" "$label"
+  done < "$CATALOG"
+  echo "  a) all     Enter) none     or type extra slugs / @presets"
+  printf "Pick (e.g. 1 3 4): "; read -r ans
+  local out="" t
+  for t in $(echo "$ans" | tr ',' ' '); do
+    case "$t" in
+      a|all) out="$out,$(cut -d'|' -f1 "$CATALOG" | grep -v '^$' | tr '\n' ',')" ;;
+      [0-9]*) slug="$(grep -v '^$' "$CATALOG" | sed -n "${t}p" | cut -d'|' -f1)"
+              [ -n "$slug" ] && out="$out,$slug" || echo "(no item $t — skipped)" ;;
+      *) out="$out,$t" ;;
+    esac
+  done
+  PLUGINS="$(echo "$out" | sed 's/^,*//; s/,,*/,/g; s/,$//')"
+}
+
+# expand @preset tokens in a comma list
+expand_list() {
+  local out="" t
+  for t in $(echo "$1" | tr ',' ' '); do
+    case "$t" in
+      @*) [ -f "$PRESETS/${t#@}" ] || die "No preset called '${t#@}'. See: picasso preset"
+          out="$out,$(cat "$PRESETS/${t#@}")" ;;
+      *)  out="$out,$t" ;;
+    esac
+  done
+  echo "$out" | sed 's/^,*//; s/,,*/,/g'
+}
+
+site_dir() { echo "$SITES/$1"; }
+site_get() { grep "^$2=" "$(site_dir "$1")/.picasso" 2>/dev/null | head -1 | cut -d= -f2-; }
+need_site() { [ -d "$(site_dir "$1")" ] || die "No site called '$1'. Try: picasso roll"; }
+dc() { local n="$1"; shift; (cd "$(site_dir "$n")" && docker compose -p "picasso-$n" "$@"); }
+
+used_ports() { cat "$SITES"/*/.picasso 2>/dev/null | grep '^PORT=' | cut -d= -f2; }
+next_port() {
+  local p=$START_PORT
+  while true; do
+    if ! used_ports | grep -qx "$p" && ! lsof -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; then echo "$p"; return; fi
+    p=$((p+1))
+  done
+}
+
+wait_http() {  # url, seconds
+  local i=0
+  until [ "$(curl -s -o /dev/null -w '%{http_code}' "$1")" = "200" ]; do
+    i=$((i+3)); [ $i -gt "$2" ] && return 1
+    sleep 3
+  done
+}
+
+# ---------- rise ----------
+cmd_rise() {
+  [ $# -ge 2 ] || die "Usage: picasso rise jp|wp|dr <name>"
+  local type="$1" name="$2"; shift 2
+  local store=0 zips="$ZIPS_DEFAULT"
+  for a in "$@"; do
+    case "$a" in
+      --store) store=1 ;;   # kept for compatibility: Joomla now installs the full stack by default
+      --bare) BARE=1 ;;
+      --no-open) NOOPEN=1 ;;
+      --no-seed) NOSEED=1 ;;
+      --no-helix) NOHELIX=1 ;;
+      --zips=*) zips="${a#--zips=}" ;;
+      --plugins=*) PLUGINS="${a#--plugins=}" ;;
+      --themes=*|--theme=*) THEMES="${a#*=}" ;;
+      --preset=*) PLUGINS="@${a#--preset=},$PLUGINS" ;;
+      --ext=*) EXTS="${a#--ext=}" ;;
+      --no-ask|-y) ASK=0 ;;
+      *) die "Unknown option $a" ;;
+    esac
+  done
+  check_name "$name"
+  [ -e "$(site_dir "$name")" ] && die "'$name' already exists. Burn it first: picasso burn $name"
+  case "$type" in wp) type=wordpress ;; jp) type=joomla ;; dr) type=drupal ;; esac
+  case "$type" in joomla|wordpress|drupal) ;; *) die "Unknown kind '$type'. Choose jp (joomla), wp (wordpress) or dr (drupal)." ;; esac
+  if [ "$type" = wordpress ] && [ $ASK = 1 ] && [ -t 0 ]; then
+    [ -d "$PRESETS" ] && [ -n "$(ls "$PRESETS" 2>/dev/null)" ] && echo "Presets you can use as @name: $(ls "$PRESETS" | tr '\n' ' ')"
+    [ -z "$PLUGINS" ] && pick_plugins
+    [ -z "$THEMES" ]  && { printf "Theme to install & activate (slug — Enter for the default): "; read -r THEMES; }
+  fi
+  [ -n "$PLUGINS" ] && PLUGINS="$(expand_list "$PLUGINS")"
+  ensure_docker
+  local dir port; dir="$(site_dir "$name")"; port="$(next_port)"
+  mkdir -p "$dir"
+  local token; token="$(new_token)"
+  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\n' "$type" "$port" "$token" > "$dir/.picasso"
+  [ -d "$zips" ] || zips="$dir"
+  printf 'PORT=%s\nSITE_NAME=%s\nZIPS=%s\n' "$port" "$name" "$zips" > "$dir/.env"
+  cat > "$dir/php-picasso.ini" <<'INI'
+upload_max_filesize=512M
+post_max_size=512M
+memory_limit=1024M
+max_execution_time=600
+max_input_time=600
+max_input_vars=10000
+INI
+  "rise_$type" "$name" "$port" "$store" "$zips" || { echo; die "Rise failed. Clean up with: picasso burn $name"; }
+  open_site "$name"
+  echo; cmd_roll
+}
+
+# Resolve Helix Ultimate (template + plugin) zip URLs from GitHub, skipping Joomla 3 / security builds.
+helix_urls() {
+  command -v python3 >/dev/null 2>&1 || return 1
+  curl -fsS -m 30 "https://api.github.com/repos/JoomShaper/helix-ultimate/releases?per_page=30" 2>/dev/null | python3 -c '
+import sys, json, re
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+for r in d:
+    if not re.match(r"^v?\d+\.\d+\.\d+$", r.get("tag_name", "")):
+        continue
+    z = [a for a in r.get("assets", []) if a["name"].endswith(".zip") and not re.search(r"j3|security", a["name"], re.I)]
+    if not z:
+        continue
+    z.sort(key=lambda a: 0 if re.search(r"plugin|plg", a["name"], re.I) else 1)
+    for a in z:
+        print(a["browser_download_url"])
+    break
+'
+}
+
+# Joomla unpacks a zip next to the zip itself, and /zips is mounted read-only,
+# so copy each zip into Joomla's writable tmp folder first.
+zip_install() {
+  local n="$1" f="$2" t; t="/var/www/html/tmp/picasso_$(basename "$f")"
+  dc "$n" exec -T -u www-data web cp "/zips/$(basename "$f")" "$t" || return 1
+  dc "$n" exec -T -u www-data web php cli/joomla.php extension:install --path="$t"
+  local rc=$?
+  dc "$n" exec -T -u www-data web rm -f "$t"
+  return $rc
+}
+
+rise_joomla() {
+  local name="$1" port="$2" zips="$4" dir; dir="$(site_dir "$1")"
+  cat > "$dir/docker-compose.yml" <<EOF
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: joomla
+      MARIADB_USER: joomla
+      MARIADB_PASSWORD: joomla
+      MARIADB_ROOT_PASSWORD: root
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 30
+  web:
+    image: joomla:5-php8.3-apache
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["127.0.0.1:\${PORT}:80"]
+    environment:
+      JOOMLA_DB_HOST: db
+      JOOMLA_DB_USER: joomla
+      JOOMLA_DB_PASSWORD: joomla
+      JOOMLA_DB_NAME: joomla
+      JOOMLA_SITE_NAME: "\${SITE_NAME}"
+      JOOMLA_ADMIN_USER: "Admin User"
+      JOOMLA_ADMIN_USERNAME: "$ADMIN_USER"
+      JOOMLA_ADMIN_PASSWORD: "$ADMIN_PASS"
+      JOOMLA_ADMIN_EMAIL: "$ADMIN_MAIL"
+    volumes:
+      - site:/var/www/html
+      - ./php-picasso.ini:/usr/local/etc/php/conf.d/zz-picasso.ini:ro
+      - \${ZIPS}:/zips:ro
+volumes:
+  dbdata:
+  site:
+EOF
+  note "Pulling images and installing Joomla (first time takes a few minutes)..."
+  dc "$name" up -d || return 1
+  wait_http "http://localhost:$port/administrator/" 360 || { echo "Joomla install timed out."; return 1; }
+
+  local pfx
+  pfx="$(dc "$name" exec -T db mariadb -ujoomla -pjoomla joomla -N -e "SHOW TABLES LIKE '%template_styles'" | tr -d '\r' | sed 's/template_styles$//')"
+  [ -n "$pfx" ] || { echo "Couldn't detect the Joomla table prefix."; return 1; }
+  local jsql="dc $name exec -T db mariadb -ujoomla -pjoomla joomla"
+
+  # Raise Joomla's own media upload cap (PHP limits are raised by php-picasso.ini)
+  $jsql -e "UPDATE ${pfx}extensions SET params=JSON_SET(IF(JSON_VALID(params),params,'{}'),'\$.upload_maxsize','512') WHERE element='com_media' AND type='component'" \
+    || echo "!! couldn't raise Joomla media upload limit"
+
+  local failed="" installed=""
+  if [ "$BARE" = 0 ]; then
+    local pat f
+    for pat in "com_sppagebuilder_free*.zip" "com_sppagebuilder_pro*.zip" "easystore_free*.zip" "easystore_pro*.zip"; do
+      f="$(ls "$zips"/$pat 2>/dev/null | sort | tail -1)"
+      if [ -z "$f" ]; then failed="$failed\n   - not found in $zips: $pat"; continue; fi
+      note "Installing $(basename "$f")"
+      if zip_install "$name" "$f"; then
+        installed="$installed\n   + $(basename "$f")"
+      else failed="$failed\n   - install failed: $(basename "$f")"; fi
+    done
+
+    if [ "$NOHELIX" = 0 ]; then
+      local hl; hl="$(ls "$zips"/plg_system_helixultimate*.zip "$zips"/helix_ultimate_plugin*.zip "$zips"/helixultimate_template*.zip 2>/dev/null | grep -vi 'j3' | sort)"
+      if [ -n "$hl" ]; then
+        for f in $hl; do
+          note "Installing $(basename "$f")"
+          zip_install "$name" "$f" \
+            && installed="$installed\n   + $(basename "$f")" || failed="$failed\n   - install failed: $(basename "$f")"
+        done
+      else
+        note "Looking up the latest Helix Ultimate release..."
+        local u any=0
+        for u in $(helix_urls); do
+          any=1; note "Installing Helix Ultimate: ${u##*/}"
+          dc "$name" exec -T -u www-data web php cli/joomla.php extension:install --url="$u" \
+            && installed="$installed\n   + ${u##*/}" || failed="$failed\n   - install failed: ${u##*/}"
+        done
+        [ $any = 1 ] || failed="$failed\n   - Helix Ultimate: couldn't find a download (needs python3 + GitHub). Put the Helix zips in $zips and re-run"
+      fi
+      # make Helix Ultimate the default site template (best effort)
+      $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='helixultimate' AND type='plugin'" >/dev/null 2>&1
+      if [ "$($jsql -N -e "SELECT COUNT(*) FROM ${pfx}template_styles WHERE template='shaper_helixultimate' AND client_id=0" 2>/dev/null | tr -d '\r')" -gt 0 ] 2>/dev/null; then
+        $jsql -e "UPDATE ${pfx}template_styles SET home='0' WHERE client_id=0; UPDATE ${pfx}template_styles SET home='1' WHERE template='shaper_helixultimate' AND client_id=0 ORDER BY id LIMIT 1;" \
+          && installed="$installed\n   + Helix Ultimate set as the default template"
+      fi
+    fi
+
+    # dummy shop data (only if EasyStore's tables exist)
+    if [ "$NOSEED" = 0 ] && [ -f "$PICASSO_HOME/seed.sql" ]; then
+      if [ -n "$($jsql -N -e "SHOW TABLES LIKE '${pfx}easystore_products'" 2>/dev/null | tr -d '\r')" ]; then
+        note "Adding dummy shop data..."
+        sed "s/PFX/$pfx/g" "$PICASSO_HOME/seed.sql" | $jsql && installed="$installed\n   + dummy shop data (12 products)" || failed="$failed\n   - dummy data failed"
+      else
+        failed="$failed\n   - dummy data skipped: EasyStore tables not found"
+      fi
+    fi
+
+    local e
+    for e in $(echo "$EXTS" | tr ',' ' '); do
+      [ -f "$zips/$(basename "$e")" ] || { failed="$failed\n   - not found: $e"; continue; }
+      note "Extension: $(basename "$e")"
+      zip_install "$name" "$e" \
+        && installed="$installed\n   + $(basename "$e")" || failed="$failed\n   - install failed: $e"
+    done
+  fi
+  if joomla_autologin "$name" "$(site_get "$name" TOKEN)"; then
+    $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='picassologin' AND type='plugin'" >/dev/null 2>&1
+    installed="$installed\n   + auto-login helper (site opens already logged in)"
+  else
+    failed="$failed\n   - auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
+  fi
+  rose "$name"
+  [ -n "$installed" ] && printf "   Installed:%b\n" "$installed"
+  [ -n "$failed" ] && printf "   !! Needs attention:%b\n" "$failed"
+  echo "   Uploads: PHP limit 512 MB, Joomla media limit 512 MB"
+  return 0
+}
+
+rise_wordpress() {
+  local name="$1" port="$2" zips="$4" dir; dir="$(site_dir "$1")"
+  cat > "$dir/docker-compose.yml" <<EOF
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wp
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: wp
+      MARIADB_ROOT_PASSWORD: root
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 30
+  web:
+    image: wordpress:latest
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["127.0.0.1:\${PORT}:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_NAME: wp
+    volumes:
+      - wpdata:/var/www/html
+      - ./php-picasso.ini:/usr/local/etc/php/conf.d/zz-picasso.ini:ro
+  cli:
+    image: wordpress:cli
+    profiles: ["cli"]
+    user: "33:33"
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      HOME: /tmp
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_NAME: wp
+    volumes:
+      - wpdata:/var/www/html
+      - \${ZIPS}:/zips:ro
+volumes:
+  dbdata:
+  wpdata:
+EOF
+  note "Pulling images and starting WordPress..."
+  dc "$name" up -d || return 1
+  local i=0
+  until dc "$name" run --rm -T cli wp core install --url="http://localhost:$port" --title="$name" \
+      --admin_user="$ADMIN_USER" --admin_password="$ADMIN_PASS" --admin_email="$ADMIN_MAIL" --skip-email >/dev/null 2>&1; do
+    i=$((i+1)); [ $i -gt 40 ] && { echo "WordPress install timed out."; return 1; }
+    sleep 3
+  done
+  dc "$name" run --rm -T cli wp rewrite structure '/%postname%/' >/dev/null 2>&1
+  local t src
+  for t in $(echo "$THEMES" | tr ',' ' '); do
+    src="$t"; [ -f "$zips/$(basename "$t")" ] && case "$t" in *.zip) src="/zips/$(basename "$t")" ;; esac
+    note "Theme: $t"; dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
+  done
+  for t in $(echo "$PLUGINS" | tr ',' ' '); do
+    src="$t"; case "$t" in *.zip) [ -f "$zips/$(basename "$t")" ] && src="/zips/$(basename "$t")" ;; esac
+    note "Plugin: $t"; dc "$name" run --rm -T cli wp plugin install "$src" --activate || echo "!! plugin '$t' failed"
+  done
+  wordpress_autologin "$name" "$(site_get "$name" TOKEN)" || echo "!! auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
+  rose "$name"
+}
+
+rise_drupal() {
+  local name="$1" port="$2" dir; dir="$(site_dir "$1")"
+  cat > "$dir/docker-compose.yml" <<EOF
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: drupal
+      MARIADB_USER: drupal
+      MARIADB_PASSWORD: drupal
+      MARIADB_ROOT_PASSWORD: root
+    volumes: [dbdata:/var/lib/mysql]
+  web:
+    image: drupal:10-apache
+    depends_on: [db]
+    ports: ["127.0.0.1:\${PORT}:80"]
+    volumes:
+      - modules:/var/www/html/modules
+      - profiles:/var/www/html/profiles
+      - themes:/var/www/html/themes
+      - sites:/var/www/html/sites
+      - ./php-picasso.ini:/usr/local/etc/php/conf.d/zz-picasso.ini:ro
+volumes:
+  dbdata:
+  modules:
+  profiles:
+  themes:
+  sites:
+EOF
+  note "Pulling images and starting Drupal..."
+  dc "$name" up -d || return 1
+  wait_http "http://localhost:$port/core/install.php" 180 || { echo "Drupal didn't come up."; return 1; }
+  rose "$name"
+}
+
+# ---------- auto-login + open ----------
+new_token() { openssl rand -hex 12 2>/dev/null || date +%s%N | shasum | cut -c1-24; }
+
+joomla_autologin() {  # name token
+  local name="$1" tok="$2" d=/var/www/html/plugins/system/picassologin
+  local xml php
+  xml='<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="system" method="upgrade">
+  <name>System - Picasso Login</name>
+  <version>1.0.0</version>
+  <description>Local dev auto-login for throwaway picasso sites only.</description>
+  <files><filename plugin="picassologin">picassologin.php</filename></files>
+</extension>'
+  php="$(cat <<'P'
+<?php
+defined('_JEXEC') or die;
+use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Uri\Uri;
+class PlgSystemPicassologin extends CMSPlugin
+{
+    public function onAfterRoute()
+    {
+        $app = Factory::getApplication();
+        if (!$app->isClient('administrator')) { return; }
+        $t = (string) $app->getInput()->getString('picasso_login', '');
+        if ($t === '' || !hash_equals('__TOKEN__', $t)) { return; }
+        if (Factory::getUser()->guest) {
+            $app->login(['username' => '__USER__', 'password' => '__PASS__'], ['silent' => true, 'action' => 'core.login.admin']);
+        }
+        $app->redirect(Uri::base());
+    }
+}
+P
+)"
+  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$ADMIN_USER}"; php="${php//__PASS__/$ADMIN_PASS}"
+  printf '%s\n' "$xml" | dc "$name" exec -T web sh -c "mkdir -p $d && cat > $d/picassologin.xml" || return 1
+  printf '%s\n' "$php" | dc "$name" exec -T web sh -c "cat > $d/picassologin.php && chown -R www-data:www-data $d" || return 1
+  dc "$name" exec -T -u www-data web php cli/joomla.php extension:discover >/dev/null 2>&1
+  dc "$name" exec -T -u www-data web php cli/joomla.php extension:discover:install >/dev/null 2>&1
+  return 0
+}
+
+wordpress_autologin() {  # name token
+  local name="$1" tok="$2" d=/var/www/html/wp-content/mu-plugins php
+  php="$(cat <<'P'
+<?php
+// picasso: local dev auto-login (throwaway sites only)
+add_action('init', function () {
+    if (!isset($_GET['picasso_login'])) { return; }
+    if (!hash_equals('__TOKEN__', (string) $_GET['picasso_login'])) { return; }
+    $u = get_user_by('login', '__USER__');
+    if (!$u) { return; }
+    wp_set_current_user($u->ID);
+    wp_set_auth_cookie($u->ID, true);
+    wp_safe_redirect(admin_url());
+    exit;
+});
+P
+)"
+  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$ADMIN_USER}"
+  printf '%s\n' "$php" | dc "$name" exec -T web sh -c "mkdir -p $d && cat > $d/picasso-login.php && chown -R www-data:www-data $d"
+}
+
+open_site() {  # name — opens the site (already logged in where supported)
+  local n="$1" port type tok url
+  port="$(site_get "$n" PORT)"; type="$(site_get "$n" TYPE)"; tok="$(site_get "$n" TOKEN)"
+  case "$type" in
+    joomla)    url="http://localhost:$port/administrator/?picasso_login=$tok" ;;
+    wordpress) url="http://localhost:$port/?picasso_login=$tok" ;;
+    drupal)    url="http://localhost:$port/core/install.php" ;;
+  esac
+  [ "$NOOPEN" = 1 ] && return 0
+  open "$url" 2>/dev/null || xdg-open "$url" 2>/dev/null || echo "   Open: $url"
+}
+
+cmd_live() {  # refreshing roll call for a spare Terminal tab
+  while true; do clear; echo "picasso — live (Ctrl+C to stop)   $(date '+%H:%M:%S')"; echo; cmd_roll; sleep 3; done
+}
+
+rose() {  # success banner
+  local name="$1" port type; port="$(site_get "$name" PORT)"; type="$(site_get "$name" TYPE)"
+  echo
+  echo "🔥 '$name' has risen  →  http://localhost:$port"
+  case "$type" in
+    joomla)    echo "   Admin: http://localhost:$port/administrator   ($ADMIN_USER / $ADMIN_PASS)" ;;
+    wordpress) echo "   Admin: http://localhost:$port/wp-admin   ($ADMIN_USER / $ADMIN_PASS)" ;;
+    drupal)    echo "   Finish in the web installer. Choose MySQL/MariaDB → Advanced:"
+               echo "   database: drupal   user: drupal   password: drupal   host: db" ;;
+  esac
+  echo "   Burn it:  picasso burn $name"
+}
+
+# ---------- burn ----------
+cmd_burn() {
+  [ $# -ge 1 ] || die "Usage: picasso burn <name>"
+  local name="$1" yes=0; [ "${2:-}" = "-y" ] && yes=1
+  need_site "$name"
+  if [ $yes = 0 ]; then
+    printf "Burn '%s' — containers, database and files will be gone for good. Type the name to confirm: " "$name"
+    read -r ans; [ "$ans" = "$name" ] || die "Not confirmed. '$name' lives."
+  fi
+  ensure_docker
+  dc "$name" --profile cli down -v --remove-orphans >/dev/null 2>&1
+  rm -rf "$(site_dir "$name")"
+  echo "🔥 '$name' burned."
+  [ $yes = 1 ] || { echo; cmd_roll; }
+}
+
+cmd_scorch() {
+  local names; names="$(ls "$SITES" 2>/dev/null)"
+  [ -n "$names" ] || { echo "Nothing to burn."; return; }
+  echo "This will burn: $(echo $names)"
+  printf "Type SCORCH to confirm: "; read -r ans; [ "$ans" = "SCORCH" ] || die "Not confirmed."
+  for n in $names; do cmd_burn "$n" -y; done
+  echo; cmd_roll
+}
+
+# ---------- sleep / wake / roll / peek ----------
+cmd_sleep() { [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1"; ensure_docker; dc "$1" stop >/dev/null && echo "😴 '$1' is asleep."; echo; cmd_roll; }
+cmd_wake()  { [ $# -ge 1 ] || die "Usage: picasso wake <name>";  need_site "$1"; ensure_docker; dc "$1" start >/dev/null && echo "☀️  '$1' is awake → http://localhost:$(site_get "$1" PORT)"; open_site "$1"; echo; cmd_roll; }
+
+cmd_roll() {
+  local any=0
+  printf '%-16s %-10s %-27s %s\n' NAME KIND URL STATE
+  for d in "$SITES"/*/; do
+    [ -d "$d" ] || continue; any=1
+    local n; n="$(basename "$d")"; local state="asleep"
+    if docker info >/dev/null 2>&1; then
+      [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && state="awake"
+    else state="(docker off)"; fi
+    printf '%-16s %-10s %-27s %s\n' "$n" "$(site_get "$n" TYPE)" "http://localhost:$(site_get "$n" PORT)" "$state"
+  done
+  [ $any = 1 ] || echo "(no sites yet — try: picasso rise wp blog)"
+}
+
+cmd_peek() {
+  [ $# -ge 1 ] || die "Usage: picasso peek <name>"; need_site "$1"
+  local port type; port="$(site_get "$1" PORT)"; type="$(site_get "$1" TYPE)"
+  echo "http://localhost:$port"
+  case "$type" in
+    joomla)    echo "admin: /administrator  ($ADMIN_USER / $ADMIN_PASS)" ;;
+    wordpress) echo "admin: /wp-admin  ($ADMIN_USER / $ADMIN_PASS)" ;;
+    drupal)    echo "db: drupal / drupal / drupal @ host db" ;;
+  esac
+  open_site "$1"
+}
+
+# ---------- preset ----------
+cmd_preset() {
+  mkdir -p "$PRESETS"
+  if [ $# -eq 0 ]; then
+    [ -n "$(ls "$PRESETS" 2>/dev/null)" ] || { echo "(no presets yet — save one: picasso preset mine woocommerce,elementor)"; return; }
+    for f in "$PRESETS"/*; do printf '@%-14s %s\n' "$(basename "$f")" "$(cat "$f")"; done; return
+  fi
+  local n="$1"; check_name "$n"
+  if [ $# -eq 1 ]; then [ -f "$PRESETS/$n" ] && cat "$PRESETS/$n" || die "No preset '$n'."; return; fi
+  echo "$2" > "$PRESETS/$n"; echo "✓ preset @$n saved → use: picasso rise wp blog --preset=$n"
+}
+
+# ---------- install ----------
+cmd_install() {
+  local src; src="$(cd "$(dirname "$0")" && pwd)"
+  mkdir -p "$SITES"
+  cp "$src/picasso" "$PICASSO_HOME/picasso"; chmod +x "$PICASSO_HOME/picasso"
+  [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
+  local rc="$HOME/.zshrc"
+  if grep -q '# forge-alias' "$rc" 2>/dev/null; then grep -v '# forge-alias' "$rc" > "$rc.tmp" && mv "$rc.tmp" "$rc"; fi
+  if ! grep -q '# picasso-alias' "$rc" 2>/dev/null; then
+    printf '\nalias picasso="$HOME/.picasso/picasso"  # picasso-alias\n' >> "$rc"
+  fi
+  echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc), then try:  picasso roll"
+}
+
+# ---------- dispatch ----------
+mkdir -p "$SITES"
+cmd="${1:-roll}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  rise)    cmd_rise "$@" ;;
+  burn)    cmd_burn "$@" ;;
+  scorch)  cmd_scorch ;;
+  sleep)   cmd_sleep "$@" ;;
+  wake)    cmd_wake "$@" ;;
+  roll)    cmd_roll; [ $# -eq 0 ] && echo && echo "(picasso help — all commands)" ;;
+  live)    cmd_live ;;
+  peek)    cmd_peek "$@" ;;
+  preset)  cmd_preset "$@" ;;
+  install) cmd_install ;;
+  help|-h|--help) help ;;
+  *) echo "Unknown command '$cmd'"; help; exit 1 ;;
+esac
