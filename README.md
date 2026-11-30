@@ -35,7 +35,7 @@ The menu shows which file it will use next to each item. Use `--zips=/other/fold
 Licensed zips aren't included in this repo.
 
 ## Printable guide
-[docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 2-page beginner command guide you can print. After install, run `picasso guide` to open it.
+[docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 3-page beginner command guide you can print. After install, run `picasso guide` to open it.
 
 ## Update
 Run `picasso update`. It fetches the newest script and guide and prints `Updated picasso X -> Y`.
