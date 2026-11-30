@@ -4,15 +4,19 @@ Create and delete throwaway **Joomla, WordPress and Drupal** sites on your own c
 No agent, no Local app — just a command.
 
 ```
-picasso rise jm shop     # new Joomla site (SP Page Builder, EasyStore, Helix + dummy shop)
-picasso rise wp blog     # new WordPress site (asks which plugins)
-picasso burn shop        # delete it
-picasso                  # list what's running
+picasso rise jm mysite   # new Joomla site (SP Page Builder, EasyStore, Helix + dummy shop)
+picasso rise wp mysite   # new WordPress site (asks which plugins)
+picasso burn mysite      # delete it (you type the name to confirm)
+picasso                  # list your sites and whether they're awake or asleep
 ```
+
+`mysite` is the name you give your site: small letters, numbers and dashes, like `kirki-test`.
 
 ## Install (macOS / Linux)
 
-1. Docker is needed — if it's missing, picasso offers to download and install it for you on first use (or install [Docker Desktop](https://www.docker.com/products/docker-desktop/) yourself).
+1. Docker is needed. If it's missing, picasso installs it automatically the first time you use it, without asking.
+   Docker Desktop then shows its terms and asks for your Mac password once.
+   (You can also install [Docker Desktop](https://www.docker.com/products/docker-desktop/) yourself.)
 2. In Terminal:
    ```
    curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash
@@ -35,7 +39,8 @@ The menu shows which file it will use next to each item. Use `--zips=/other/fold
 Licensed zips aren't included in this repo.
 
 ## Printable guide
-[docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 3-page beginner command guide you can print. After install, run `picasso guide` to open it.
+[docs/picasso-command-guide.pdf](docs/picasso-command-guide.pdf) — a 3-page illustrated beginner guide you can print:
+setup and everyday commands, the life of a site (awake, asleep, burned), then extras and troubleshooting. After install, run `picasso guide` to open it.
 
 ## Update
 Run `picasso update`. It fetches the newest script and guide and prints `Updated picasso X -> Y`.

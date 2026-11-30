@@ -31,7 +31,8 @@ Per site: `~/.picasso/sites/<name>/` holds `.picasso` (TYPE, PORT, TOKEN), `.env
 ## Prerequisites
 
 - The host needs only **bash, curl and Docker** (macOS or Linux; Windows through WSL). No Node, Homebrew or python3.
-- If Docker is missing, `picasso rise` offers to install it: Homebrew cask if Homebrew exists, otherwise the Docker.dmg
+- If Docker is missing, any command that needs it installs it automatically, with no question (since v1.2.3):
+  Homebrew cask if Homebrew exists, otherwise the Docker.dmg
   from docker.com (Apple Silicon or Intel). Linux uses get.docker.com with sudo. On first launch Docker Desktop shows
   terms and a password prompt that **a person must accept once**.
 - If Docker is installed but stopped, picasso runs `open -a Docker` and waits (90 s; 5 min right after a fresh install).
@@ -155,7 +156,9 @@ it shows a numbered menu with the file each item will use. It never asks about t
 1. Edit `picasso`: the help text, the dispatcher at the bottom, and `PRODUCTS` for WordPress products. Bump `VERSION`.
 2. Update `README.md` and this file.
 3. If commands or product behaviour changed, edit `docs/make-guide.py` and run `python3 docs/make-guide.py`.
-   Page 1 is the everyday commands, page 2 the extras. Keep it short and beginner-friendly.
+   Page 1 is setup and everyday commands, page 2 the life of a site (awake, asleep, burned), page 3 extras and
+   troubleshooting. The mascot is picasso itself, an original Cubist painter drawn in code (`mascot()`), never a
+   portrait of a real person. Keep it short, plain and a little funny, and write site names as `mysite`.
 4. Run `bash -n picasso` (and `shellcheck` if available), then push to `main`. Users get it with `picasso update`.
 
 New site kind: add `rise_<kind>()` (write `docker-compose.yml`, `dc "$name" up -d`, wait for HTTP, call `rose`),
