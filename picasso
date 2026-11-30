@@ -5,7 +5,7 @@
 #   picasso sleep|wake <name>  picasso roll (list)  picasso peek <name>
 set -u
 
-VERSION="1.2.0"
+VERSION="1.2.1"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -46,9 +46,9 @@ Rise options:
   --bare                  Joomla only: plain Joomla, none of the extensions
   --no-seed / --no-helix  Joomla: skip the dummy data / skip Helix Ultimate
   --ext=a.zip,b.zip       Joomla: extra extensions (zip file names found in Downloads)
-  --no-ask                don't prompt for plugins/theme
+  --no-ask                don't show the plugin menu
   --no-open               don't open the browser when the site is ready
-  (WordPress shows a plugin menu + theme question when you don't pass them;
+  (WordPress shows a plugin menu when you don't pass --plugins; it keeps the default theme unless you pass --theme;
    add extra menu items in ~/.picasso/catalog.txt — one 'slug|Label' per line)
 
 Product zips: picasso searches ~/Downloads (and folders inside it) and always uses the NEWEST build of each
@@ -295,7 +295,6 @@ cmd_rise() {
   if [ "$type" = wordpress ] && [ $ASK = 1 ] && [ -t 0 ]; then
     [ -d "$PRESETS" ] && [ -n "$(ls "$PRESETS" 2>/dev/null)" ] && echo "Presets you can use as @name: $(ls "$PRESETS" | tr '\n' ' ')"
     [ -z "$PLUGINS" ] && pick_plugins
-    [ -z "$THEMES" ]  && { printf "Theme to install & activate (slug — Enter for the default): "; read -r THEMES; }
   fi
   [ -n "$PLUGINS" ] && PLUGINS="$(expand_list "$PLUGINS")"
   ensure_docker

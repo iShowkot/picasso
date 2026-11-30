@@ -71,9 +71,9 @@ picasso preset [name] [a,b,c]   # list / show / save reusable plugin lists, used
   If the helper fails, the run says so under "Needs attention": log in manually with the default credentials.
 - **Upload limits** (all site kinds): `php-picasso.ini` is mounted into every web container (upload_max_filesize / post_max_size
   512M, memory_limit 1024M, 600s execution). For Joomla, `com_media`'s own `upload_maxsize` is also set to 512 (MB) in the DB.
-- WordPress with no `--plugins`: shows a numbered menu from `~/.picasso/catalog.txt`
-  (`slug|Label` per line; default: kirki-ecommerce, tutor, fluent-cart, woocommerce, surecart),
-  then asks for a theme slug. Zip names in the zips folder work too (`--plugins=my-pro.zip`).
+- WordPress with no `--plugins`: shows a numbered menu (built-in products plus any extra `slug|Label` lines in
+  `~/.picasso/catalog.txt`). It never asks about themes: the site keeps WordPress's default theme unless
+  `--theme=slug` is passed. Zip names found in Downloads work too (`--plugins=my-pro.zip`).
 - Several store plugins on one site can conflict; prefer one site per store plugin.
 
 ## How to do the same, as an agent
