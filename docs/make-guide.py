@@ -1,6 +1,6 @@
 """Builds docs/picasso-command-guide.pdf — run: python3 docs/make-guide.py
 
-The mascot, Cubo, is an original Cubist-style painter drawn in code (not a portrait of anyone).
+The mascot is picasso itself, drawn as an original Cubist-style painter in code (not a portrait of anyone).
 """
 import os
 
@@ -35,8 +35,8 @@ def poly(k, pts, fill, stroke=INK, lw=1.4):
         k.drawPath(p, fill=1, stroke=1)
 
 
-def cubo(k, x, y, s=1.0, mood="happy"):
-    """Cubo the Cubist painter: an original character, not a portrait of anyone.
+def mascot(k, x, y, s=1.0, mood="happy"):
+    """picasso's mascot, a Cubist painter: an original character, not a portrait of anyone.
     (x, y) = bottom-left of the body; about 125 x 140 units at s=1 (palette pokes ~12 units left)."""
     def P(a, b):
         return (x + a * s, y + b * s)
@@ -234,7 +234,7 @@ def arrow(k, x1, x2, y, label, col, below=False):
 # ---------------------------------------------------------------- pages
 def page_one(k):
     page_bg(k)
-    # header panel: title on the left, Cubo standing on the panel's bottom edge on the right
+    # header panel: title on the left, the mascot standing on the panel's bottom edge on the right
     top, bot = H - 12 * mm, H - 56 * mm
     k.setFillColor(C("#f3e9d6")); k.setStrokeColor(LINE); k.setLineWidth(1)
     k.roundRect(M, bot, W - 2 * M, top - bot, 5 * mm, fill=1, stroke=1)
@@ -242,8 +242,8 @@ def page_one(k):
     k.setFillColor(BLUE); k.setFont("Helvetica-Bold", 40); k.drawString(tx, H - 31 * mm, "picasso")
     k.setFillColor(INK); k.setFont("Helvetica-Bold", 13); k.drawString(tx, H - 40.5 * mm, "Paint a test website. Admire it. Set it on fire.")
     k.setFillColor(MUTE); k.setFont("Helvetica", 11); k.drawString(tx, H - 47 * mm, "Practice sites on your computer. One command each.")
-    cubo(k, W - M - 44 * mm, bot, 0.27 * mm)
-    bubble(k, W - M - 96 * mm, H - 31 * mm, 44 * mm, 13.5 * mm, ["Hi, I'm Cubo.", "Let's make a mess."], W - M - 62 * mm)
+    mascot(k, W - M - 44 * mm, bot, 0.27 * mm)
+    bubble(k, W - M - 104 * mm, H - 32 * mm, 52 * mm, 15.5 * mm, ["Hi, I'm picasso,", "your easy site installer."], W - M - 62 * mm)
 
     y = H - 67 * mm; heading(k, y, "Set up your studio (once)", TERRA); y -= 10 * mm
     y = step(k, y, 1, "Open Terminal: press Cmd + Space, type Terminal, press Enter.")
@@ -449,15 +449,15 @@ def page_circle(k):
     k.drawString(xa + 4 * mm, t1 - h - gy / 2 + 0.5 * mm, "the name is free")
     k.drawString(xa + 4 * mm, t1 - h - gy / 2 - 4 * mm, "to use again")
 
-    # bottom strip: Cubo's advice
+    # bottom strip: picasso's advice
     by = 15 * mm
-    cubo(k, M, by, 0.2 * mm)
+    mascot(k, M, by, 0.2 * mm)
     k.setFillColor(colors.white); k.setStrokeColor(INK); k.setLineWidth(1.3)
     bx, bw, bh = M + 30 * mm, W - 2 * M - 30 * mm, 21 * mm
     k.roundRect(bx, by + 4 * mm, bw, bh, 4 * mm, fill=1, stroke=1)
     p = k.beginPath(); p.moveTo(bx + 0.6, by + 10 * mm); p.lineTo(bx - 5 * mm, by + 7 * mm); p.lineTo(bx + 0.6, by + 14 * mm); p.close()
     k.drawPath(p, fill=1, stroke=0); k.line(bx, by + 10 * mm, bx - 5 * mm, by + 7 * mm); k.line(bx - 5 * mm, by + 7 * mm, bx, by + 14 * mm)
-    k.setFillColor(INK); k.setFont("Helvetica-Bold", 11); k.drawString(bx + 5 * mm, by + bh - 2.5 * mm, "Cubo's tip: sleep is free, burn is forever.")
+    k.setFillColor(INK); k.setFont("Helvetica-Bold", 11); k.drawString(bx + 5 * mm, by + bh - 2.5 * mm, "picasso's tip: sleep is free, burn is forever.")
     k.setFont("Helvetica", 9.5)
     k.drawString(bx + 5 * mm, by + bh - 8 * mm, "Not sure which state a site is in? Run  picasso roll  and look at the STATE column.")
     k.drawString(bx + 5 * mm, by + bh - 12.5 * mm, "Restarted your computer? Your sites are asleep. Wake them with  picasso wake " + NAME + ".")
@@ -467,7 +467,7 @@ def page_circle(k):
 def page_two(k):
     page_bg(k)
     k.setFillColor(BLUE); k.setFont("Helvetica-Bold", 28); k.drawString(M, H - 30 * mm, "The fancy brushes")
-    k.setFillColor(MUTE); k.setFont("Helvetica", 11); k.drawString(M, H - 37 * mm, "Skip this page on day one. Cubo won't tell anyone.")
+    k.setFillColor(MUTE); k.setFont("Helvetica", 11); k.drawString(M, H - 37 * mm, "Skip this page on day one. picasso won't tell anyone.")
     confetti(k, W - M - 20 * mm, H - 34 * mm, 0.9)
 
     y = H - 48 * mm; heading(k, y, "More commands", BLUE); y -= 6 * mm
@@ -495,7 +495,7 @@ def page_two(k):
         k.setFont("Helvetica", sz); k.drawString(M + 40 * mm, y, t); y -= 7 * mm
 
     y -= 3 * mm; heading(k, y, "Oops, wrong brush", RED); y -= 9 * mm
-    cubo(k, W - M - 40 * mm, y - 62 * mm, 0.27 * mm, mood="puzzled")
+    mascot(k, W - M - 40 * mm, y - 62 * mm, 0.27 * mm, mood="puzzled")
     textw = W - 2 * M - 52 * mm
     for a, b in [
         ("\"Docker isn't running\"", "Open the Docker app, wait a minute, try again."),
