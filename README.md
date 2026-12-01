@@ -1,6 +1,6 @@
 # picasso
 
-Create and delete throwaway **Joomla, WordPress and Drupal** sites on your own computer with Docker.
+Create and delete throwaway **Joomla and WordPress** sites on your own computer with Docker.
 No agent, no Local app — just a command.
 
 ```

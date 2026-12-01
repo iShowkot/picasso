@@ -474,7 +474,6 @@ def page_two(k):
 
     y = H - 48 * mm; heading(k, y, "More commands", BLUE); y -= 6 * mm
     for cmd, say, col in [
-        ("picasso rise dr mysite", "Paint a Drupal site (you finish setup in the browser)", GRN),
         ("picasso live", "A site list that keeps itself up to date", BLUE),
         ("picasso guide", "Open this guide", BLUE),
         ("picasso stock mysite", "Fill a WordPress shop with US products and orders", TEAL),

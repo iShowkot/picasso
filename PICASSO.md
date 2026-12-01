@@ -1,6 +1,6 @@
 # PICASSO — agent instructions
 
-picasso is a one-file bash tool that creates and deletes throwaway local Joomla, WordPress and Drupal sites
+picasso is a one-file bash tool that creates and deletes throwaway local Joomla and WordPress sites
 with Docker. Each site is its own Docker Compose project (web + MariaDB) on its own port. Deleting a site
 removes everything.
 
@@ -55,7 +55,6 @@ The installer copies everything to `~/.picasso` and adds `alias picasso=...` to 
 ```
 picasso rise jm <name> [--bare] [--no-seed] [--no-helix] [--ext=a.zip,b.zip]   # Joomla 5 (also: joomla)
 picasso rise wp <name> [--plugins=a,b,@preset] [--preset=p] [--theme=slug] [--no-ask]   # WordPress (also: wordpress)
-picasso rise dr <name>      # Drupal 10 (also: drupal); finish in its web installer
 picasso roll                # list sites: name, kind, URL, awake/asleep (bare `picasso` too)
 picasso live                # auto-refreshing list for a spare terminal tab
 picasso peek <name>         # print the URL and open the site, already logged in
@@ -83,7 +82,7 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
   Sites created before v1.3.0 keep `localhost:<port>` (WordPress stores its address at install).
   Browsers search for unknown endings typed by hand: type `http://shop.picasso` or `shop.picasso/`.
   Remove: `picasso scorch`, `docker compose -p picasso-router down`, `sudo rm /etc/resolver/picasso`.
-- Login (Joomla and WordPress): `admin` / `Admin#Test12345`. Drupal installer database: `drupal` / `drupal` / `drupal`, host `db`.
+- Login (Joomla and WordPress): `admin` / `Admin#Test12345`.
 - Sites have no restart policy, so they are asleep after the computer or Docker restarts. Use `wake`.
 - Every PHP container gets 512 MB upload/post limits, 1024 MB memory and 600 s timeouts. Joomla's media manager
   limit is also set to 512 MB.
@@ -152,8 +151,6 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
     schema isn't documented beyond the title. Building it needs FluentCart's source or one live test site.
 - **Unverified on a live site yet**: run both once and check the product counts and photos.
 
-**Drupal (`dr`)**: starts Drupal 10 and opens its web installer. No plugins, no auto-login.
-
 **Auto-open and auto-login**: after `rise`, the browser opens the admin already logged in. Joomla gets a system plugin
 `picassologin`, WordPress a mu-plugin `picasso-login.php`. Both log in `admin` only when the URL carries
 `?picasso_login=<token>` (random per site, stored as `TOKEN=` in `.picasso`). `peek` and `wake` reuse it.
@@ -218,5 +215,5 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
    portrait of a real person. Keep it short, plain and a little funny, and write site names as `mysite`.
 4. Run `bash -n picasso` (and `shellcheck` if available), then push to `main`. Users get it with `picasso update`.
 
-New site kind: add `rise_<kind>()` (write `docker-compose.yml`, `dc "$name" up -d`, wait for HTTP, call `rose`),
-its short alias in `cmd_rise`, a help line, and login hints in `rose` and `cmd_peek`.
+New site kind: add `rise_<kind>()` (write `docker-compose.yml`, `ui_step`s, `dc "$name" up -d`, wait for HTTP),
+its short alias in `cmd_rise`, a help line, its rows in `rise_card`, and login hints in `cmd_peek`.
