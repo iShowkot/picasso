@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.6.1"
+VERSION="1.6.2"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -440,9 +440,9 @@ EOF
     printf '\033[2K  %s%s%s\n' "$C_DIM" "$(ui_rep ─ 64)" "$C_OFF"
     t="${ticks//0/}"
     printf '\033[2K  %d ticked%s\n' "${#t}" "${extra:+ · extra: $extra}"
-    IFS= read -rsn1 k </dev/tty
+    k=""; IFS= read -rsn1 -d '' k </dev/tty
     case "$k" in
-      $'\033') IFS= read -rsn2 -t 1 k2 </dev/tty
+      $'\033') k2=""; IFS= read -rsn2 -t 1 -d '' k2 </dev/tty
                case "$k2" in '[A'|'OA') [ $cur -gt 1 ] && cur=$((cur - 1)) ;; '[B'|'OB') [ $cur -lt $n ] && cur=$((cur + 1)) ;; esac ;;
       k) [ $cur -gt 1 ] && cur=$((cur - 1)) ;;
       j) [ $cur -lt $n ] && cur=$((cur + 1)) ;;
@@ -451,7 +451,11 @@ EOF
       a) t="${ticks//0/}"; if [ ${#t} = $n ]; then ticks="${ticks//1/0}"; else ticks="${ticks//0/1}"; fi ;;
       e) printf '\033[?25h\033[2K  Extra plugins (wordpress.org slugs, zip names or @presets, comma-separated): '
          IFS= read -r extra </dev/tty; printf '\033[1A\033[2K\033[?25l' ;;
-      '') break ;;
+      $'\n'|$'\r'|'')
+         t="${ticks//0/}"
+         # Enter with nothing ticked picks the highlighted plugin
+         [ ${#t} = 0 ] && ticks="${ticks:0:$((cur - 1))}1${ticks:$cur}"
+         break ;;
     esac
   done
   printf '\033[?25h'
@@ -463,6 +467,14 @@ EOF
   [ -n "$extra" ] && out="$out,$extra"
   PLUGINS="$(echo "$out" | sed 's/^,*//; s/,,*/,/g; s/,$//')"
   echo
+}
+
+say_plugins() {  # print the chosen plugins before the bar starts, so a wrong pick is obvious
+  local t label out=""
+  for t in $(echo "$PLUGINS" | tr ',' ' '); do
+    label="$(product_lines | grep "^$t|" | cut -d'|' -f2)"; out="$out${out:+, }${label:-$t}"
+  done
+  echo "  ${C_DIM}Plugins:$C_OFF ${out:-none (no plugins picked)}"
 }
 
 # numbered menu (no terminal for arrow keys) -> sets PLUGINS
@@ -649,6 +661,7 @@ cmd_rise() {
     [ -z "$PLUGINS" ] && pick_plugins
   fi
   [ -n "$PLUGINS" ] && PLUGINS="$(expand_list "$PLUGINS")"
+  [ "$type" = wordpress ] && say_plugins
   local kind; case "$type" in joomla) kind=Joomla ;; wordpress) kind=WordPress ;; drupal) kind=Drupal ;; esac
   ui_begin "Rising $name · $kind" "$(rise_weight "$type")" "$name"
   RISE_NAME="$name"; trap rise_stopped INT
@@ -732,7 +745,8 @@ rise_card() {  # name -> the summary card after rise
     drupal)    rows+=("Setup|finish in the browser" "Database|drupal · drupal · drupal · host db") ;;
   esac
   rows+=("|")
-  p="$(ui_result plugin)"; [ -n "$p" ] && rows+=("Plugins|$(echo "$p" | sed 's/ · /, /g')")
+  p="$(ui_result plugin)"
+  if [ -n "$p" ]; then rows+=("Plugins|$(echo "$p" | sed 's/ · /, /g')"); elif [ "$type" = wordpress ]; then rows+=("Plugins|none"); fi
   p="$(ui_result installed)"; [ -n "$p" ] && rows+=("Installed|$(echo "$p" | sed 's/ · /, /g')")
   prods="$(ui_result products)"; orders="$(ui_result orders)"; shop=""
   [ -n "$prods" ] && shop="$prods products"
