@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.6.0"
+VERSION="1.6.1"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -54,9 +54,9 @@ ui_secs() { local s="$1"; if [ "$s" -ge 60 ]; then printf '%dm %02ds' $((s/60)) 
 ui_bar() {  # pct color -> the bar text
   local pct="$1" col="$2" w=28 fill i out=""
   fill=$((pct * w / 100))
-  i=0; while [ $i -lt $fill ]; do out="$out█"; i=$((i+1)); done
+  i=0; while [ $i -lt $fill ]; do out="${out}█"; i=$((i+1)); done
   out="$col$out$C_DIM"
-  while [ $i -lt $w ]; do out="$out░"; i=$((i+1)); done
+  while [ $i -lt $w ]; do out="${out}░"; i=$((i+1)); done
   printf '%s%s' "$out" "$C_OFF"
 }
 
@@ -432,8 +432,8 @@ EOF
     while [ $i -le $n ]; do
       local l w t box arrow
       l="$(printf '%s' "$labels" | sed -n "${i}p")"; w="$(printf '%s' "$wheres" | sed -n "${i}p")"; t="${ticks:$((i - 1)):1}"
-      if [ "$t" = 1 ]; then box="$C_GREEN☑$C_OFF"; else box="☐"; fi
-      if [ $i = $cur ]; then arrow="$C_BLUE❯$C_OFF"; else arrow=" "; fi
+      if [ "$t" = 1 ]; then box="${C_GREEN}☑$C_OFF"; else box="☐"; fi
+      if [ $i = $cur ]; then arrow="${C_BLUE}❯$C_OFF"; else arrow=" "; fi
       printf '\033[2K  %s %s %-22s %s%s%s\n' "$arrow" "$box" "$l" "$C_DIM" "$w" "$C_OFF"
       i=$((i + 1))
     done
@@ -745,7 +745,7 @@ rise_card() {  # name -> the summary card after rise
   while IFS= read -r line; do [ -n "$line" ] && probs+=("$line"); done <<EOF
 $(ui_warnings)
 EOF
-  if [ ${#probs[@]} -gt 0 ]; then ui_card "$n is ready" "${rows[@]}" -- "${probs[@]}"; else ui_card "$n is ready" "${rows[@]}"; fi
+  if [ -n "${probs[0]+x}" ]; then ui_card "$n is ready" "${rows[@]}" -- "${probs[@]}"; else ui_card "$n is ready" "${rows[@]}"; fi
   [ -n "$(site_get "$n" HOST)" ] && echo "  ${C_DIM}Typing the address yourself? Add http:// or a slash ($(site_get "$n" HOST)/) so the browser doesn't search for it.$C_OFF"
   return 0
 }
@@ -1480,7 +1480,7 @@ cmd_wake() {
   ui_step "Starting $1" 4; dc "$1" start || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }
   ui_step "Opening the site" 1; open_site "$1"
   ui_end ok
-  echo "  $C_GREEN●$C_OFF '$1' is awake → $(site_url "$1")"; echo; cmd_roll
+  echo "  ${C_GREEN}●$C_OFF '$1' is awake → $(site_url "$1")"; echo; cmd_roll
 }
 
 cmd_roll() {  # your sites: ● awake  ○ asleep
@@ -1490,8 +1490,8 @@ cmd_roll() {  # your sites: ● awake  ○ asleep
     [ -d "$d" ] || continue; n="$(basename "$d")"; count=$((count + 1))
     case "$(site_get "$n" TYPE)" in joomla) kind=Joomla ;; wordpress) kind=WordPress ;; drupal) kind=Drupal ;; *) kind="?" ;; esac
     if [ $up = 0 ]; then dot="$C_DIM?$C_OFF"
-    elif [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ]; then dot="$C_GREEN●$C_OFF"
-    else dot="$C_DIM○$C_OFF"; fi
+    elif [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ]; then dot="${C_GREEN}●$C_OFF"
+    else dot="${C_DIM}○$C_OFF"; fi
     line="$(printf '%-14s %-10s %s' "$n" "$kind" "$(site_url "$n")")"
     [ $(( ${#line} + 4 )) -gt $w ] && w=$(( ${#line} + 4 ))
     list="$list  $dot $line"$'\n'
@@ -1502,7 +1502,7 @@ cmd_roll() {  # your sites: ● awake  ○ asleep
   else printf '%s' "$list"; fi
   echo "  $C_DIM$(ui_rep ─ $w)$C_OFF"
   if [ $up = 0 ]; then echo "  ${C_DIM}Docker is off, so awake/asleep is unknown · $count site$([ $count = 1 ] || echo s)$C_OFF"
-  else echo "  $C_GREEN●$C_OFF ${C_DIM}awake$C_OFF  $C_DIM○ asleep   · $count site$([ $count = 1 ] || echo s)$C_OFF"; fi
+  else echo "  ${C_GREEN}●$C_OFF ${C_DIM}awake$C_OFF  ${C_DIM}○ asleep   · $count site$([ $count = 1 ] || echo s)$C_OFF"; fi
 }
 
 cmd_peek() {
@@ -1535,7 +1535,7 @@ cmd_stock() {
   while IFS= read -r line; do [ -n "$line" ] && probs+=("$line"); done <<WARN
 $(ui_warnings)
 WARN
-  if [ ${#probs[@]} -gt 0 ]; then ui_card "$name is stocked" "${rows[@]}" -- "${probs[@]}"; else ui_card "$name is stocked" "${rows[@]}"; fi
+  if [ -n "${probs[0]+x}" ]; then ui_card "$name is stocked" "${rows[@]}" -- "${probs[@]}"; else ui_card "$name is stocked" "${rows[@]}"; fi
   return $ok
 }
 
