@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.5.0"
+VERSION="1.5.1"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -40,6 +40,7 @@ picasso — local sites that rise and burn on command
 
   picasso update                         get the latest picasso + guide from GitHub
   picasso guide                          open the printable PDF command guide
+  picasso stock <name> [--no-orders]     fill a WordPress shop: US setup + sample products and orders
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
 Rise options:
@@ -922,18 +923,22 @@ try {
 PHP
 }
 
-shop_setup() {  # name -> US settings + sample products for the store plugins that are active
-  local name="$1" active
+shop_setup() {  # name [loud] -> US settings + sample products/orders for the store plugins that are active
+  local name="$1" loud="${2:-0}" active
   active="$(dc "$name" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r')"
-  echo "$active" | grep -qx 'woocommerce\|kirki-ecommerce' || return 0
+  # -E: macOS grep doesn't understand \| in a basic pattern
+  if ! printf '%s\n' "$active" | grep -qxE 'woocommerce|kirki-ecommerce'; then
+    [ "$loud" = 1 ] && echo "!! '$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock."
+    return 0
+  fi
   write_shop_scripts "$(site_dir "$name")"
   local seed=1 orders=1; [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
-  if echo "$active" | grep -qx woocommerce; then
+  if printf '%s\n' "$active" | grep -qx woocommerce; then
     note "Setting up WooCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
     dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
       || echo "!! WooCommerce setup had a problem (see above)"
   fi
-  if echo "$active" | grep -qx kirki-ecommerce; then
+  if printf '%s\n' "$active" | grep -qx kirki-ecommerce; then
     note "Setting up Kirki eCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
     dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
       || echo "!! Kirki eCommerce setup had a problem (see above)"
@@ -1096,6 +1101,18 @@ cmd_peek() {
   open_site "$1"
 }
 
+# ---------- stock: US setup + sample products and orders on an existing WordPress site ----------
+cmd_stock() {
+  [ $# -ge 1 ] || die "Usage: picasso stock <name> [--no-orders]"
+  local name="$1"; shift; need_site "$name"
+  [ "$(site_get "$name" TYPE)" = wordpress ] || die "'$name' isn't a WordPress site. stock works with WooCommerce and Kirki eCommerce."
+  local a; for a in "$@"; do case "$a" in --no-orders) NOORDERS=1 ;; *) die "Unknown option: $a" ;; esac; done
+  ensure_docker
+  [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$name" 2>/dev/null)" ] || die "'$name' is asleep. Run: picasso wake $name"
+  shop_setup "$name" 1
+  echo "🛒 '$name' is stocked → $(site_url "$name")/wp-admin"
+}
+
 # ---------- preset ----------
 cmd_preset() {
   mkdir -p "$PRESETS"
@@ -1148,6 +1165,7 @@ case "$cmd" in
   live)    cmd_live ;;
   peek)    cmd_peek "$@" ;;
   preset)  cmd_preset "$@" ;;
+  stock)   cmd_stock "$@" ;;
   install) cmd_install ;;
   guide)   cmd_guide ;;
   version|--version|-v) echo "picasso $VERSION" ;;

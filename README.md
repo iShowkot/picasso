@@ -38,6 +38,7 @@ They also get **sample orders** from eight US customers, spread over the last tw
 (completed, processing, shipped, on hold, pending, cancelled, refunded), so the orders screens and reports aren't empty.
 
 Skip products and orders with `--no-seed`, or just the orders with `--no-orders`.
+Already have a WordPress shop site? `picasso stock <name>` adds the same setup, products and orders to it.
 **FluentCart** and **SureCart** aren't pre-filled yet (see PICASSO.md for why).
 
 ## Product zips (automatic)

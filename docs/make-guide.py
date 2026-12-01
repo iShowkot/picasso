@@ -477,11 +477,12 @@ def page_two(k):
         ("picasso rise dr mysite", "Paint a Drupal site (you finish setup in the browser)", GRN),
         ("picasso live", "A site list that keeps itself up to date", BLUE),
         ("picasso guide", "Open this guide", BLUE),
+        ("picasso stock mysite", "Fill a WordPress shop with US products and orders", TEAL),
         ("picasso update", "Get the newest picasso and guide", BLUE),
         ("picasso help", "Show every command and option", BLUE),
         ("picasso scorch", "Burn EVERY site (it asks first, thankfully)", RED),
     ]:
-        y = card(k, y, cmd, say, col, h=12.5 * mm)
+        y = card(k, y, cmd, say, col, h=11 * mm)
 
     y -= 7 * mm; heading(k, y, "Studio rules", TERRA); y -= 8.5 * mm
     for b, t in [
