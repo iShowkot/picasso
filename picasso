@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.5.1"
+VERSION="1.5.2"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -722,6 +722,8 @@ class Picasso_WC_Columns extends WC_Product_CSV_Importer_Controller {  // its co
 }
 $csv = download_url("$base/woocommerce/products-imperial.csv", 60);
 if (is_wp_error($csv)) { WP_CLI::warning('WooCommerce: could not download the sample products: ' . $csv->get_error_message()); return; }
+// WooCommerce only accepts a file whose name ends in .csv or .txt (wc_is_file_valid_csv); downloads end in .tmp
+if (rename($csv, $csv . '.csv')) { $csv .= '.csv'; }
 $fh = fopen($csv, 'r'); $headers = fgetcsv($fh, 0, ',', '"', '\\'); fclose($fh);
 $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
 WP_CLI::log('WooCommerce: importing sample products and photos (a few minutes)...');
