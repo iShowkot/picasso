@@ -88,6 +88,22 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
 - Every PHP container gets 512 MB upload/post limits, 1024 MB memory and 600 s timeouts. Joomla's media manager
   limit is also set to 512 MB.
 
+## Output (terminal UI)
+- In a real terminal every working command (rise, stock, burn, scorch, sleep, wake, update) draws **one progress bar**
+  and sends everything else to `~/.picasso/logs/<site>.log` (`update.log`, `scorch.log`). Without a terminal, or with
+  `--plain` / `PICASSO_PLAIN=1`, it prints `[ 35%] Step` lines instead: **agents get plain mode automatically.**
+- Read results from the summary card or the log, not from scrolling output. In the log: `== Step` starts a step,
+  `PICASSO_PROGRESS a/b` is progress, `PICASSO_RESULT key=value` feeds the card, and lines starting `!! ` or `Warning: `
+  are the "Needs a look" items.
+- Code: `ui_begin title weight log` → `ui_step "Label" weight` … → `ui_end ok|fail`. A background loop redraws the bar
+  from a status file. `ui_pause`/`ui_resume` hand the terminal back (sudo password, Docker install). `note` changes the
+  words under the bar. Nested commands (scorch → burn) share the outer bar.
+- Ctrl+C or a failed rise: red bar, then "Burn the half-made '<name>'? [Y/n]" (without a terminal the site is kept and
+  the burn command is printed). Exit code 130 after Ctrl+C, 1 after a failure.
+- The WordPress plugin menu is an arrow-key checklist (☐/☑, `a` all, `e` extra slugs or @presets) in a terminal, and
+  the old numbered menu otherwise. Agents should pass `--plugins=... --no-ask` anyway.
+- macOS ships bash 3.2: no associative arrays, no `grep 'a\|b'` (use `grep -E`), measure text with `ui_len`.
+
 ## What `rise` does
 
 **Joomla (`jm`)**, with no questions:
@@ -172,7 +188,7 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
    Finder > Applications and watch for first-run prompts.
 2. **Install** with the curl line above. Don't hand-edit `~/.picasso`.
 3. **Create** with every choice on the command line plus `--no-ask`. The first run pulls images (several minutes).
-   Success prints `🔥 '<name>' has risen → URL`.
+   Success ends with a summary card ("<name> is ready"); the log path is on its last line.
 4. **Verify**: `curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>/` (or `http://<name>.picasso/`) returns 200 or 30x. For Joomla, check
    Components > EasyStore > Products shows 12 products and System > Site Templates shows Helix Ultimate as default.
 5. **Shop page (Joomla, if asked)**: Menus > Main Menu > New > EasyStore > Products, publish, check the front end.

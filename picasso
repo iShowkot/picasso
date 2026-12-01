@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.5.3"
+VERSION="1.6.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -16,8 +16,206 @@ START_PORT=8081
 PRESETS="$PICASSO_HOME/presets"
 PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; NOOPEN=0
 
-die()  { echo "✗ $*" >&2; exit 1; }
-note() { echo "→ $*"; }
+die()  {
+  local inui="${UI:-0}"
+  [ "$inui" = 1 ] && { UI_DEPTH=1; ui_end fail; }
+  echo "  ${C_RED:-}✗${C_OFF:-} $*" >&2
+  [ -n "${RISE_NAME:-}" ] && rise_offer_burn "$RISE_NAME"
+  [ "$inui" = 1 ] && [ -z "${RISE_NAME:-}" ] && echo "  log: $(ui_short_log)" >&2
+  exit 1
+}
+note() { if [ "${UI:-0}" = 1 ]; then ui_label "$*"; else echo "→ $*"; fi; }
+RISE_NAME=""
+
+# ---------- terminal UI: one progress bar, a log, a summary card ----------
+# While a command runs, everything picasso prints goes to a log file and one progress bar is drawn instead.
+# The bar is redrawn by a small background loop that reads a status file ($UI_STATE) and the newest
+# "PICASSO_PROGRESS a/b" line in the log. Without a terminal (or with --plain), one line per step is printed.
+UI=0; UI_DEPTH=0; UI_FANCY=0; UI_PID=""; UI_LOG=""; UI_STATE=""; UI_TOTAL=100; UI_DONE=0; UI_W=0; UI_T0=0; UI_SECS=0; UI_LABEL=""
+C_BLUE=""; C_GREEN=""; C_RED=""; C_DIM=""; C_BOLD=""; C_AMBER=""; C_OFF=""
+
+ui_init() {
+  UI_FANCY=0
+  if [ "${PLAIN:-0}" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then UI_FANCY=1; fi
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+    C_BLUE=$'\033[38;5;33m'; C_GREEN=$'\033[38;5;35m'; C_RED=$'\033[38;5;167m'; C_AMBER=$'\033[38;5;179m'
+    C_DIM=$'\033[38;5;245m'; C_BOLD=$'\033[1m'; C_OFF=$'\033[0m'
+  fi
+}
+
+ui_cols() { local c; c="$(tput cols 2>/dev/null)"; [ -n "$c" ] && [ "$c" -gt 20 ] 2>/dev/null && echo "$c" || echo 80; }
+
+ui_len() { printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | LC_ALL=C wc -c | tr -d ' '; }  # characters, whatever the bash version
+
+ui_rep() { local s="" i=0; while [ $i -lt "$2" ]; do s="$s$1"; i=$((i+1)); done; printf '%s' "$s"; }
+
+ui_secs() { local s="$1"; if [ "$s" -ge 60 ]; then printf '%dm %02ds' $((s/60)) $((s%60)); else printf '%ds' "$s"; fi; }
+
+ui_bar() {  # pct color -> the bar text
+  local pct="$1" col="$2" w=28 fill i out=""
+  fill=$((pct * w / 100))
+  i=0; while [ $i -lt $fill ]; do out="$out█"; i=$((i+1)); done
+  out="$col$out$C_DIM"
+  while [ $i -lt $w ]; do out="$out░"; i=$((i+1)); done
+  printf '%s%s' "$out" "$C_OFF"
+}
+
+ui_draw() {  # pct color spinner line2 -> redraws the two bar lines in place (cursor stays on line 1)
+  printf '\r\033[2K  %s  %3d%%  %s\n\033[2K  %s\033[1A\r' "$(ui_bar "$1" "$2")" "$1" "$3" "$4" >&3
+}
+
+ui_read() {  # -> sets R_LABEL R_DONE R_W R_T0 R_FROM R_A R_B from the status file and the log
+  R_LABEL=""; R_DONE=0; R_W=0; R_T0=0; R_FROM=0; R_A=0; R_B=0
+  [ -f "$UI_STATE" ] && IFS='|' read -r R_LABEL R_DONE R_W R_T0 R_FROM < "$UI_STATE"
+  local p; p="$(tail -n +"$((R_FROM + 1))" "$UI_LOG" 2>/dev/null | grep -a 'PICASSO_PROGRESS ' | tail -1 | sed 's/.*PICASSO_PROGRESS //')"
+  case "$p" in [0-9]*/[0-9]*) R_A="${p%%/*}"; R_B="${p#*/}"; R_B="${R_B%%[!0-9]*}" ;; esac
+  [ -n "$R_B" ] && [ "$R_B" -gt 0 ] 2>/dev/null || { R_A=0; R_B=0; }
+}
+
+ui_pct() {  # from R_* -> percent of the whole command
+  local p
+  if [ "$R_B" -gt 0 ]; then p=$(( (R_DONE * R_B + R_W * R_A) * 100 / (UI_TOTAL * R_B) ))
+  else p=$(( R_DONE * 100 / UI_TOTAL )); fi
+  [ $p -gt 99 ] && p=99; [ $p -lt 0 ] && p=0
+  echo $p
+}
+
+ui_renderer() {
+  local f=0 now line2 sub
+  local frames="⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏"; set -- $frames
+  trap 'exit 0' TERM
+  while :; do
+    ui_read
+    now=$(date +%s); sub=""
+    [ "$R_B" -gt 0 ] && sub="  $R_A/$R_B"
+    line2="$R_LABEL$sub ${C_DIM}· $(ui_secs $((now - R_T0)))$C_OFF"
+    f=$(( f % $# + 1 ))
+    ui_draw "$(ui_pct)" "$C_BLUE" "$C_BLUE${!f}$C_OFF" "$line2"
+    sleep 0.12
+  done
+}
+
+ui_write_state() { printf '%s|%s|%s|%s|%s\n' "$UI_LABEL" "$UI_DONE" "$UI_W" "$UI_STEP_T0" "$UI_FROM" > "$UI_STATE.tmp" && mv -f "$UI_STATE.tmp" "$UI_STATE"; }
+
+ui_begin() {  # title total_weight log_name
+  UI_DEPTH=$((UI_DEPTH + 1))
+  [ $UI_DEPTH -gt 1 ] && return 0   # nested (scorch -> burn): the outer bar already counts these steps
+  UI=1; UI_TOTAL="${2:-100}"; [ "$UI_TOTAL" -gt 0 ] || UI_TOTAL=100
+  UI_DONE=0; UI_W=0; UI_T0=$(date +%s); UI_STEP_T0=$UI_T0; UI_FROM=0; UI_LABEL="Starting"
+  mkdir -p "$PICASSO_HOME/logs"
+  UI_LOG="$PICASSO_HOME/logs/${3:-picasso}.log"; UI_STATE="$PICASSO_HOME/logs/.ui-$$"
+  printf '=== picasso %s · %s · %s\n' "$VERSION" "$1" "$(date)" > "$UI_LOG"
+  exec 3>&1 4>&2
+  exec >>"$UI_LOG" 2>&1
+  printf '\n  %s%s%s\n' "$C_BOLD" "$1" "$C_OFF" >&3
+  if [ $UI_FANCY = 1 ]; then
+    printf '\n\n\033[2A\033[?25l' >&3
+    ui_write_state; ui_renderer & UI_PID=$!
+  fi
+}
+
+ui_step() {  # label weight -> starts the next step
+  if [ "$UI" != 1 ]; then note "$1"; return 0; fi
+  UI_DONE=$((UI_DONE + UI_W)); UI_W="${2:-1}"; UI_LABEL="$1"; UI_STEP_T0=$(date +%s)
+  echo "== $1"
+  UI_FROM=$(wc -l < "$UI_LOG" | tr -d ' ')
+  ui_write_state
+  [ $UI_FANCY = 1 ] || printf '  [%3d%%] %s\n' $((UI_DONE * 100 / UI_TOTAL)) "$1" >&3
+}
+
+ui_label() {  # text -> changes the words under the bar, same step
+  if [ "$UI" != 1 ]; then note "$1"; return 0; fi
+  echo "→ $1"; UI_LABEL="$1"; ui_write_state
+}
+
+ui_progress() { echo "PICASSO_PROGRESS $1/$2"; }   # a b -> fills the current step a/b of the way
+
+ui_stop_renderer() { [ -n "$UI_PID" ] && { kill "$UI_PID" 2>/dev/null; wait "$UI_PID" 2>/dev/null; UI_PID=""; }; return 0; }
+
+ui_pause() {  # hand the terminal back (for a password prompt or another program's own progress)
+  [ "$UI" = 1 ] || return 0
+  ui_stop_renderer
+  [ $UI_FANCY = 1 ] && printf '\r\033[2K\n\033[2K\033[1A\r\033[?25h' >&3
+  exec 1>&3 2>&4
+}
+
+ui_resume() {
+  [ "$UI" = 1 ] || return 0
+  exec >>"$UI_LOG" 2>&1
+  if [ $UI_FANCY = 1 ]; then printf '\n\n\033[2A\033[?25l' >&3; ui_renderer & UI_PID=$!; fi
+}
+
+ui_end() {  # ok|fail [words] -> final bar, gives the terminal back
+  [ "$UI" = 1 ] || return 0
+  UI_DEPTH=$((UI_DEPTH - 1)); [ $UI_DEPTH -gt 0 ] && return 0
+  local state="$1" words="${2:-}" pct col
+  ui_stop_renderer
+  UI_SECS=$(( $(date +%s) - UI_T0 ))
+  UI_DONE=$((UI_DONE + UI_W)); UI_W=0
+  if [ "$state" = ok ]; then pct=100; col="$C_GREEN"; [ -n "$words" ] || words="Done in $(ui_secs $UI_SECS)"
+  else R_DONE=$UI_DONE; R_W=0; R_A=0; R_B=0; pct=$(ui_pct); col="$C_RED"; [ -n "$words" ] || words="Stopped at: $UI_LABEL"; fi
+  if [ $UI_FANCY = 1 ]; then
+    ui_draw "$pct" "$col" "" "$col$words$C_OFF"
+    printf '\n\n\033[?25h' >&3
+  else
+    printf '  [%3d%%] %s\n' "$pct" "$words" >&3
+  fi
+  exec 1>&3 2>&4 3>&- 4>&-
+  rm -f "$UI_STATE" "$UI_STATE.tmp"; UI=0
+}
+
+ui_warnings() {  # the log's problems, one per line ("!! ..." from picasso, "Warning: ..." from WP-CLI)
+  [ -f "$UI_LOG" ] || return 0
+  grep -aE '^(!! |Warning: )' "$UI_LOG" | grep -av ' on line [0-9]' | sed 's/^!! //; s/^Warning: //; s/^ *//' | awk '!seen[$0]++'
+}
+
+ui_result() {  # key -> values from "PICASSO_RESULT key=value" lines in the log, joined with " · "
+  [ -f "$UI_LOG" ] || return 0
+  grep -a "PICASSO_RESULT $1=" "$UI_LOG" | sed "s/.*PICASSO_RESULT $1=//" | awk '!seen[$0]++' | paste -sd'|' - | sed 's/|/ · /g'
+}
+
+ui_short_log() { echo "$UI_LOG" | sed "s|^$HOME|~|"; }
+
+# Bordered card: ui_card "title" "Label|value" ... "--" "problem" ...  (rows after "--" go under "Needs a look")
+ui_card() {
+  local title="$1"; shift
+  local rows="" probs="" in_probs=0 a w=0 lw=9 l v cols line
+  for a in "$@"; do
+    if [ "$a" = "--" ]; then in_probs=1; continue; fi
+    if [ $in_probs = 1 ]; then probs="$probs$a"$'\n'; l=$(( $(ui_len "$a") + 6 ))
+    else rows="$rows$a"$'\n'; v="${a#*|}"; l=$(( lw + 4 + $(ui_len "$v") )); fi
+    [ $l -gt $w ] && w=$l
+  done
+  l=$(( $(ui_len "$title") + 4 )); [ $l -gt $w ] && w=$l
+  l=$(( $(ui_len "$(ui_short_log)") + 9 )); [ $l -gt $w ] && w=$l
+  cols=$(ui_cols); [ $w -gt $((cols - 8)) ] && w=$((cols - 8)); [ $w -lt 30 ] && w=30
+  if [ $UI_FANCY != 1 ]; then  # plain: no box
+    echo; echo "  $title"
+    printf '%s' "$rows" | while IFS='|' read -r l v; do [ -n "$l" ] && printf '  %-9s %s\n' "$l" "$v"; done
+    [ -n "$probs" ] && { echo "  Needs a look:"; printf '%s' "$probs" | sed 's/^/  ! /'; }
+    echo "  log: $(ui_short_log)"; return 0
+  fi
+  local d="$C_DIM" o="$C_OFF"
+  ui_cell() { local s="$1" n="$2" len; len=$(ui_len "$1"); [ "$len" -gt "$n" ] && { s="$(printf '%s' "$s" | cut -c1-$((n - 1)))…"; len=$n; }; printf '%s%*s' "$s" $((n - len)) ''; }
+  echo
+  printf '  %s╭─%s %s%s%s %s╮%s\n' "$d" "$o" "$C_BOLD$C_GREEN$title" "$o" "$d" "$(ui_rep ─ $(( w - $(ui_len "$title") - 3 )))" "$o"
+  printf '  %s│%s%*s%s│%s\n' "$d" "$o" "$w" '' "$d" "$o"
+  printf '%s' "$rows" | while IFS='|' read -r l v; do
+    [ -n "$l$v" ] || { printf '  %s│%s%*s%s│%s\n' "$d" "$o" "$w" '' "$d" "$o"; continue; }
+    printf '  %s│%s  %s%-9s%s %s%s│%s\n' "$d" "$o" "$d" "$l" "$o" "$(ui_cell "$v" $((w - 12)))" "$d" "$o"
+  done
+  printf '  %s│%s%*s%s│%s\n' "$d" "$o" "$w" '' "$d" "$o"
+  if [ -n "$probs" ]; then
+    printf '  %s├─%s %sNeeds a look%s %s%s┤%s\n' "$d" "$o" "$C_AMBER" "$o" "$d" "$(ui_rep ─ $((w - 15)))" "$o"
+    printf '%s' "$probs" | while IFS= read -r l; do
+      [ -n "$l" ] && printf '  %s│%s  %s!%s %s%s│%s\n' "$d" "$o" "$C_AMBER" "$o" "$(ui_cell "$l" $((w - 4)))" "$d" "$o"
+    done
+    printf '  %s│%s%*s%s│%s\n' "$d" "$o" "$w" '' "$d" "$o"
+  fi
+  line="log: $(ui_short_log)"
+  printf '  %s╰─ %s %s╯%s\n' "$d" "$line" "$(ui_rep ─ $(( w - $(ui_len "$line") - 3 )))" "$o"
+}
+
 
 help() {
 cat <<'H'
@@ -53,6 +251,7 @@ Rise options:
   --no-helix              Joomla: skip Helix Ultimate
   --ext=a.zip,b.zip       Joomla: extra extensions (zip file names found in Downloads)
   --no-ask                don't show the plugin menu
+  --plain                 one line per step instead of the progress bar (automatic when there's no terminal)
   --no-open               don't open the browser when the site is ready
   (WordPress shows a plugin menu when you don't pass --plugins; it keeps the default theme unless you pass --theme;
    add extra menu items in ~/.picasso/catalog.txt — one 'slug|Label' per line)
@@ -69,6 +268,7 @@ check_name() {
 }
 
 install_docker() {
+  ui_pause
   note "Docker isn't installed, so picasso is installing it now (one time only)..."
   if [ "$(uname)" = Darwin ]; then
     if command -v brew >/dev/null 2>&1; then
@@ -92,6 +292,7 @@ install_docker() {
     sudo usermod -aG docker "$USER" 2>/dev/null
     echo "! Log out and back in once so your user can use Docker, then re-run."
   fi
+  ui_resume
 }
 
 ensure_docker() {
@@ -208,8 +409,64 @@ wp_sources() {  # site token
   fi
 }
 
-# numbered menu -> sets PLUGINS
+# Plugin checklist: ↑↓ move · space tick · a all · e extras · enter start. Sets PLUGINS.
 pick_plugins() {
+  if ! [ -t 0 ] || ! [ -t 1 ] || [ "${PLAIN:-0}" = 1 ] || [ "${TERM:-dumb}" = dumb ]; then pick_plugins_numbers; return; fi
+  local keys="" labels="" wheres="" n=0 key label stems pro i
+  while IFS='|' read -r key label stems pro; do
+    [ -n "$key" ] || continue
+    [ "$pro" = pro ] && label="$label + Pro"
+    keys="$keys$key"$'\n'; labels="$labels$label"$'\n'; wheres="$wheres$(product_where "$key")"$'\n'; n=$((n + 1))
+  done <<EOF
+$(product_lines)
+EOF
+  local ticks="" cur=1 extra="" k k2 total=$((n + 5)) drawn=0
+  i=0; while [ $i -lt $n ]; do ticks="${ticks}0"; i=$((i + 1)); done
+  printf '\033[?25l'
+  while :; do
+    [ $drawn = 1 ] && printf '\033[%dA' "$total"
+    drawn=1
+    printf '\r\033[2K\n\033[2K  %sPlugins for this site%s   %s↑↓ move · space tick · a all · e extra · enter start%s\n' "$C_BOLD" "$C_OFF" "$C_DIM" "$C_OFF"
+    printf '\033[2K  %s%s%s\n' "$C_DIM" "$(ui_rep ─ 64)" "$C_OFF"
+    i=1
+    while [ $i -le $n ]; do
+      local l w t box arrow
+      l="$(printf '%s' "$labels" | sed -n "${i}p")"; w="$(printf '%s' "$wheres" | sed -n "${i}p")"; t="${ticks:$((i - 1)):1}"
+      if [ "$t" = 1 ]; then box="$C_GREEN☑$C_OFF"; else box="☐"; fi
+      if [ $i = $cur ]; then arrow="$C_BLUE❯$C_OFF"; else arrow=" "; fi
+      printf '\033[2K  %s %s %-22s %s%s%s\n' "$arrow" "$box" "$l" "$C_DIM" "$w" "$C_OFF"
+      i=$((i + 1))
+    done
+    printf '\033[2K  %s%s%s\n' "$C_DIM" "$(ui_rep ─ 64)" "$C_OFF"
+    t="${ticks//0/}"
+    printf '\033[2K  %d ticked%s\n' "${#t}" "${extra:+ · extra: $extra}"
+    IFS= read -rsn1 k </dev/tty
+    case "$k" in
+      $'\033') IFS= read -rsn2 -t 1 k2 </dev/tty
+               case "$k2" in '[A'|'OA') [ $cur -gt 1 ] && cur=$((cur - 1)) ;; '[B'|'OB') [ $cur -lt $n ] && cur=$((cur + 1)) ;; esac ;;
+      k) [ $cur -gt 1 ] && cur=$((cur - 1)) ;;
+      j) [ $cur -lt $n ] && cur=$((cur + 1)) ;;
+      ' ') t="${ticks:$((cur - 1)):1}"; [ "$t" = 1 ] && t=0 || t=1
+           ticks="${ticks:0:$((cur - 1))}$t${ticks:$cur}" ;;
+      a) t="${ticks//0/}"; if [ ${#t} = $n ]; then ticks="${ticks//1/0}"; else ticks="${ticks//0/1}"; fi ;;
+      e) printf '\033[?25h\033[2K  Extra plugins (wordpress.org slugs, zip names or @presets, comma-separated): '
+         IFS= read -r extra </dev/tty; printf '\033[1A\033[2K\033[?25l' ;;
+      '') break ;;
+    esac
+  done
+  printf '\033[?25h'
+  local out="" sel
+  i=1; while [ $i -le $n ]; do
+    [ "${ticks:$((i - 1)):1}" = 1 ] && { sel="$(printf '%s' "$keys" | sed -n "${i}p")"; out="$out,$sel"; }
+    i=$((i + 1))
+  done
+  [ -n "$extra" ] && out="$out,$extra"
+  PLUGINS="$(echo "$out" | sed 's/^,*//; s/,,*/,/g; s/,$//')"
+  echo
+}
+
+# numbered menu (no terminal for arrow keys) -> sets PLUGINS
+pick_plugins_numbers() {
   echo
   echo "Which plugins should rise with this site?  (newest builds in $ZIPSRC are used automatically)"
   local i=0 key label stems pro
@@ -347,9 +604,12 @@ setup_domains() {
     echo
     echo "One-time setup: so sites open at http://<name>.$DOMAIN, picasso registers '.$DOMAIN' on this Mac."
     echo "macOS will ask for your Mac password once. (Skip forever with: export PICASSO_DOMAINS=0)"
-    sudo mkdir -p /etc/resolver \
-      && printf 'nameserver 127.0.0.1\nport %s\n' "$DNS_PORT" | sudo tee "/etc/resolver/$DOMAIN" >/dev/null \
-      || { echo "!! Couldn't register .$DOMAIN — this site uses http://localhost:<port> instead."; return 1; }
+    ui_pause
+    if ! { sudo mkdir -p /etc/resolver \
+      && printf 'nameserver 127.0.0.1\nport %s\n' "$DNS_PORT" | sudo tee "/etc/resolver/$DOMAIN" >/dev/null; }; then
+      ui_resume; echo "!! Couldn't register .$DOMAIN — this site uses http://localhost:<port> instead."; return 1
+    fi
+    ui_resume
   fi
   if ! router_sync; then
     echo "!! Port 80 is in use by another app (the Local app or a web server?). Using http://localhost:<port> instead."
@@ -389,10 +649,14 @@ cmd_rise() {
     [ -z "$PLUGINS" ] && pick_plugins
   fi
   [ -n "$PLUGINS" ] && PLUGINS="$(expand_list "$PLUGINS")"
-  ensure_docker
+  local kind; case "$type" in joomla) kind=Joomla ;; wordpress) kind=WordPress ;; drupal) kind=Drupal ;; esac
+  ui_begin "Rising $name · $kind" "$(rise_weight "$type")" "$name"
+  RISE_NAME="$name"; trap rise_stopped INT
+  ui_step "Checking Docker" 3; ensure_docker
   local dir port; dir="$(site_dir "$name")"; port="$(next_port)"
   mkdir -p "$dir"
   local token host=""; token="$(new_token)"
+  ui_step "Setting up the address" 2
   setup_domains && host="$name.$DOMAIN"
   printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=%s\n' "$type" "$port" "$token" "$host" > "$dir/.picasso"
   [ -d "$zips" ] || echo "!! Folder not found: $zips — product zips can't be picked up"
@@ -406,9 +670,84 @@ max_execution_time=600
 max_input_time=600
 max_input_vars=10000
 INI
-  "rise_$type" "$name" "$port" || { echo; die "Rise failed. Clean up with: picasso burn $name"; }
-  open_site "$name"
+  if ! "rise_$type" "$name" "$port"; then
+    trap - INT; UI_DEPTH=1; ui_end fail; rise_offer_burn "$name"; exit 1
+  fi
+  ui_step "Opening the site" 1; open_site "$name"
+  trap - INT; RISE_NAME=""
+  ui_end ok
+  rise_card "$name"
   echo; cmd_roll
+}
+
+# ---------- rise helpers: plan, failure, summary card ----------
+count_list() { [ -n "$1" ] && echo "$1" | tr ',' '\n' | grep -c . || echo 0; }
+
+shop_weight() {  # "plugin names, one per line or comma-separated" -> bar weight of the shop steps
+  local names w=0 seed=1 orders=1; names="$(echo "$1" | tr ',' '\n')"
+  [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
+  printf '%s\n' "$names" | grep -qx woocommerce && w=$((w + 3 + 25 * seed + 8 * orders))
+  printf '%s\n' "$names" | grep -qx kirki-ecommerce && w=$((w + 5 + 15 * seed + 6 * orders))
+  echo $w
+}
+
+rise_weight() {  # kind -> total bar weight for rise (docker 3 + address 2 + open 1 + the kind's own steps)
+  local w=6
+  case "$1" in
+    wordpress) w=$((w + 25 + 12 + 2 + 3 * $(count_list "$THEMES") + 4 * $(count_list "$PLUGINS") + $(shop_weight "$PLUGINS"))) ;;
+    joomla)    w=$((w + 15 + 25 + 1 + 2))
+               if [ "$BARE" = 0 ]; then
+                 w=$((w + 24 + 4 * $(count_list "$EXTS"))); [ "$NOHELIX" = 0 ] && w=$((w + 8)); [ "$NOSEED" = 0 ] && w=$((w + 3))
+               fi ;;
+    drupal)    w=$((w + 30 + 20)) ;;
+  esac
+  echo $w
+}
+
+rise_offer_burn() {  # name -> after a failed or stopped rise, offer to remove the half-made site
+  local n="$1" a; RISE_NAME=""
+  [ -d "$(site_dir "$n")" ] || return 0
+  echo "  log: $(ui_short_log)"
+  if [ -t 0 ] && [ -t 1 ]; then
+    printf "\n  Burn the half-made '%s'? [Y/n] " "$n"; read -r a </dev/tty
+    case "$a" in n|N|no|NO) echo "  Kept. Look around, then burn it with: picasso burn $n" ;; *) cmd_burn "$n" -y; echo "  🔥 '$n' burned." ;; esac
+  else
+    echo "  The half-made '$n' was kept. Burn it with: picasso burn $n"
+  fi
+}
+
+rise_stopped() {  # Ctrl+C during rise
+  trap - INT
+  UI_DEPTH=1; ui_end fail "Stopped (Ctrl+C) at: $UI_LABEL"
+  rise_offer_burn "$RISE_NAME"; exit 130
+}
+
+rise_card() {  # name -> the summary card after rise
+  local n="$1" base type rows=() p shop prods orders
+  base="$(site_url "$n")"; type="$(site_get "$n" TYPE)"
+  rows+=("Site|$base")
+  case "$type" in
+    joomla)    rows+=("Admin|$base/administrator" "Login|$ADMIN_USER · $ADMIN_PASS") ;;
+    wordpress) rows+=("Admin|$base/wp-admin" "Login|$ADMIN_USER · $ADMIN_PASS") ;;
+    drupal)    rows+=("Setup|finish in the browser" "Database|drupal · drupal · drupal · host db") ;;
+  esac
+  rows+=("|")
+  p="$(ui_result plugin)"; [ -n "$p" ] && rows+=("Plugins|$(echo "$p" | sed 's/ · /, /g')")
+  p="$(ui_result installed)"; [ -n "$p" ] && rows+=("Installed|$(echo "$p" | sed 's/ · /, /g')")
+  prods="$(ui_result products)"; orders="$(ui_result orders)"; shop=""
+  [ -n "$prods" ] && shop="$prods products"
+  [ -n "$orders" ] && shop="${shop:+$shop · }$orders orders"
+  [ -n "$shop" ] && [ "$type" = wordpress ] && shop="$shop · US store"
+  [ -n "$shop" ] && rows+=("Shop|$shop")
+  [ "$type" = joomla ] && rows+=("Uploads|up to 512 MB")
+  rows+=("Time|$(ui_secs "$UI_SECS")")
+  local probs=() line
+  while IFS= read -r line; do [ -n "$line" ] && probs+=("$line"); done <<EOF
+$(ui_warnings)
+EOF
+  if [ ${#probs[@]} -gt 0 ]; then ui_card "$n is ready" "${rows[@]}" -- "${probs[@]}"; else ui_card "$n is ready" "${rows[@]}"; fi
+  [ -n "$(site_get "$n" HOST)" ] && echo "  ${C_DIM}Typing the address yourself? Add http:// or a slash ($(site_get "$n" HOST)/) so the browser doesn't search for it.$C_OFF"
+  return 0
 }
 
 # Resolve Helix Ultimate (template + plugin) zip URLs from GitHub, skipping Joomla 3 / security builds.
@@ -475,9 +814,10 @@ volumes:
   site:
 $(net_top "$name")
 EOF
-  note "Pulling images and installing Joomla (first time takes a few minutes)..."
+  ui_step "Downloading & starting Joomla (first time takes a few minutes)" 15
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
+  ui_step "Installing Joomla" 25
   wait_http "http://localhost:$port/administrator/" 360 || { echo "Joomla install timed out."; return 1; }
 
   local pfx
@@ -485,6 +825,7 @@ EOF
   [ -n "$pfx" ] || { echo "Couldn't detect the Joomla table prefix."; return 1; }
   local jsql="dc $name exec -T db mariadb -ujoomla -pjoomla joomla"
 
+  ui_step "Raising upload limits" 1
   # Raise Joomla's own media upload cap (PHP limits are raised by php-picasso.ini)
   $jsql -e "UPDATE ${pfx}extensions SET params=JSON_SET(IF(JSON_VALID(params),params,'{}'),'\$.upload_maxsize','512') WHERE element='com_media' AND type='component'" \
     || echo "!! couldn't raise Joomla media upload limit"
@@ -493,16 +834,20 @@ EOF
   if [ "$BARE" = 0 ]; then
     local st f b
     for st in com-sppagebuilder-free com-sppagebuilder-pro easystore-free easystore-pro; do
+      local pretty; case "$st" in com-sppagebuilder-free) pretty="SP Page Builder Free" ;; com-sppagebuilder-pro) pretty="SP Page Builder Pro" ;;
+        easystore-free) pretty="EasyStore Free" ;; easystore-pro) pretty="EasyStore Pro" ;; esac
+      ui_step "Installing $pretty" 6
       f="$(latest_zip "$st")"
       if [ -z "$f" ]; then failed="$failed\n   - no $(echo "$st" | tr - _)*.zip found in $ZIPSRC"; continue; fi
-      note "Installing $(basename "$f")  (newest build found)"
+      note "Installing $pretty · $(basename "$f")"
       b="$(stage_zip "$name" "$f")" || { failed="$failed\n   - couldn't copy $(basename "$f")"; continue; }
       if zip_install "$name" "$b"; then
-        installed="$installed\n   + $(basename "$f")"
+        installed="$installed\n   + $(basename "$f")"; echo "PICASSO_RESULT installed=$pretty"
       else failed="$failed\n   - install failed: $(basename "$f")"; fi
     done
 
     if [ "$NOHELIX" = 0 ]; then
+      ui_step "Installing Helix Ultimate" 8
       local hl hp; hp="$(latest_zip "plg-system-helixultimate helix-ultimate-plugin")"
       hl="$(latest_zip "helixultimate-template helix-ultimate-template")"
       if [ -n "$hp$hl" ]; then
@@ -526,15 +871,16 @@ EOF
       $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='helixultimate' AND type='plugin'" >/dev/null 2>&1
       if [ "$($jsql -N -e "SELECT COUNT(*) FROM ${pfx}template_styles WHERE template='shaper_helixultimate' AND client_id=0" 2>/dev/null | tr -d '\r')" -gt 0 ] 2>/dev/null; then
         $jsql -e "UPDATE ${pfx}template_styles SET home='0' WHERE client_id=0; UPDATE ${pfx}template_styles SET home='1' WHERE template='shaper_helixultimate' AND client_id=0 ORDER BY id LIMIT 1;" \
-          && installed="$installed\n   + Helix Ultimate set as the default template"
+          && installed="$installed\n   + Helix Ultimate set as the default template" && echo "PICASSO_RESULT installed=Helix Ultimate"
       fi
     fi
 
     # dummy shop data (only if EasyStore's tables exist)
+    [ "$NOSEED" = 0 ] && ui_step "Adding the dummy shop" 3
     if [ "$NOSEED" = 0 ] && [ -f "$PICASSO_HOME/seed.sql" ]; then
       if [ -n "$($jsql -N -e "SHOW TABLES LIKE '${pfx}easystore_products'" 2>/dev/null | tr -d '\r')" ]; then
         note "Adding dummy shop data..."
-        sed "s/PFX/$pfx/g" "$PICASSO_HOME/seed.sql" | $jsql && installed="$installed\n   + dummy shop data (12 products)" || failed="$failed\n   - dummy data failed"
+        sed "s/PFX/$pfx/g" "$PICASSO_HOME/seed.sql" | $jsql && installed="$installed\n   + dummy shop data (12 products)" && echo "PICASSO_RESULT products=12" || failed="$failed\n   - dummy data failed"
       else
         failed="$failed\n   - dummy data skipped: EasyStore tables not found"
       fi
@@ -542,22 +888,22 @@ EOF
 
     local e
     for e in $(echo "$EXTS" | tr ',' ' '); do
+      ui_step "Installing $(basename "$e")" 4
       f="$(find_zip "$e")"; [ -n "$f" ] || { failed="$failed\n   - not found in $ZIPSRC: $e"; continue; }
       note "Extension: $(basename "$f")"
       b="$(stage_zip "$name" "$f")" && zip_install "$name" "$b" \
-        && installed="$installed\n   + $(basename "$e")" || failed="$failed\n   - install failed: $e"
+        && { installed="$installed\n   + $(basename "$e")"; echo "PICASSO_RESULT installed=$(basename "$e" .zip)"; } || failed="$failed\n   - install failed: $e"
     done
   fi
+  ui_step "Setting up auto-login" 2
   if joomla_autologin "$name" "$(site_get "$name" TOKEN)"; then
     $jsql -e "UPDATE ${pfx}extensions SET enabled=1 WHERE element='picassologin' AND type='plugin'" >/dev/null 2>&1
     installed="$installed\n   + auto-login helper (site opens already logged in)"
   else
     failed="$failed\n   - auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
   fi
-  rose "$name"
-  [ -n "$installed" ] && printf "   Installed:%b\n" "$installed"
-  [ -n "$failed" ] && printf "   !! Needs attention:%b\n" "$failed"
-  echo "   Uploads: PHP limit 512 MB, Joomla media limit 512 MB"
+  [ -n "$installed" ] && printf "Installed:%b\n" "$installed"
+  [ -n "$failed" ] && printf '%b\n' "$failed" | sed -n 's/^   - /!! /p'
   return 0
 }
 
@@ -611,9 +957,10 @@ volumes:
   wpdata:
 $(net_top "$name")
 EOF
-  note "Pulling images and starting WordPress..."
+  ui_step "Downloading & starting WordPress (first time takes a few minutes)" 25
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
+  ui_step "Installing WordPress" 12
   local i=0
   until dc "$name" run --rm -T cli wp core install --url="$(site_url "$name")" --title="$name" \
       --admin_user="$ADMIN_USER" --admin_password="$ADMIN_PASS" --admin_email="$ADMIN_MAIL" --skip-email >/dev/null 2>&1; do
@@ -625,16 +972,25 @@ EOF
   for t in $(echo "$THEMES" | tr ',' ' '); do
     src="$t"
     case "$t" in *.zip) f="$(find_zip "$t")"; [ -n "$f" ] && src="/zips/$(stage_zip "$name" "$f")" ;; esac
-    note "Theme: $t"; dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
+    ui_step "Installing theme $t" 3
+    dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
   done
+  local label good pro
   for t in $(echo "$PLUGINS" | tr ',' ' '); do
+    label="$(product_lines | grep "^$t|" | cut -d'|' -f2)"; [ -n "$label" ] || label="$t"
+    ui_step "Installing $label" 4; good=1; pro=0
     for src in $(wp_sources "$name" "$t"); do
-      note "Plugin: ${src##*/}"; dc "$name" run --rm -T cli wp plugin install "$src" --activate || echo "!! plugin '${src##*/}' failed"
+      note "Installing $label · ${src##*/}"
+      dc "$name" run --rm -T cli wp plugin install "$src" --activate || { echo "!! plugin '${src##*/}' failed to install"; good=0; }
+      case "${src##*/}" in *-pro*|*pro-*|*pro.*) pro=1 ;; esac
     done
+    [ $pro = 1 ] && label="$label + Pro"
+    [ $good = 1 ] && echo "PICASSO_RESULT plugin=$label"
   done
   shop_setup "$name"
+  ui_step "Setting up auto-login" 2
   wordpress_autologin "$name" "$(site_get "$name" TOKEN)" || echo "!! auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
-  rose "$name"
+  return 0
 }
 
 rise_drupal() {
@@ -668,11 +1024,12 @@ volumes:
   sites:
 $(net_top "$name")
 EOF
-  note "Pulling images and starting Drupal..."
+  ui_step "Downloading & starting Drupal (first time takes a few minutes)" 30
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
+  ui_step "Waiting for Drupal" 20
   wait_http "http://localhost:$port/core/install.php" 180 || { echo "Drupal didn't come up."; return 1; }
-  rose "$name"
+  return 0
 }
 
 # ---------- shop setup: US store + sample products (github.com/iShowkot/ecommerce-sample-data) ----------
@@ -684,6 +1041,9 @@ write_shop_scripts() {  # dir -> PHP scripts the WP-CLI container runs from /zip
 // picasso: WooCommerce set up for the US, plus sample products. Run: wp eval-file picasso-woo.php --user=admin
 if (!class_exists('WooCommerce')) { WP_CLI::warning('WooCommerce is not active, skipped.'); return; }
 $base = getenv('PICASSO_SAMPLE_DATA');
+$part = getenv('PICASSO_PART') ?: 'all';  // settings | products | orders | all
+$run = function ($p) use ($part) { return $part === 'all' || $part === $p; };
+if ($run('settings')) {
 foreach ([
   'woocommerce_default_country' => 'US:CA', 'woocommerce_store_address' => '1 Market Street',
   'woocommerce_store_city' => 'San Francisco', 'woocommerce_store_postcode' => '94105',
@@ -708,8 +1068,9 @@ foreach (['cod', 'cheque'] as $gw) {  // offline payments, so checkout can be te
   update_option("woocommerce_{$gw}_settings", array_merge((array) get_option("woocommerce_{$gw}_settings", []), ['enabled' => 'yes']));
 }
 WP_CLI::log('WooCommerce: US store (USD, lbs/in, US shipping: $5 flat, free over $100, offline payments).');
+}
 
-if (getenv('PICASSO_SEED') === '0') { return; }
+if ($run('products') && getenv('PICASSO_SEED') !== '0') {
 if (wc_get_product_id_by_sku('ESD-TEE')) { WP_CLI::log('WooCommerce: sample products are already there.'); } else {
 require_once ABSPATH . 'wp-admin/includes/file.php';
 require_once ABSPATH . 'wp-admin/includes/media.php';
@@ -726,6 +1087,11 @@ if (is_wp_error($csv)) { WP_CLI::warning('WooCommerce: could not download the sa
 if (rename($csv, $csv . '.csv')) { $csv .= '.csv'; }
 $fh = fopen($csv, 'r'); $headers = fgetcsv($fh, 0, ',', '"', '\\'); fclose($fh);
 $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+$rows = 0; $fh = fopen($csv, 'r'); fgetcsv($fh, 0, ',', '"', '\\');
+while (fgetcsv($fh, 0, ',', '"', '\\') !== false) { $rows++; }
+fclose($fh);
+$done = 0;  // one progress line per imported row, read by picasso's progress bar
+add_action('woocommerce_product_import_inserted_product_object', function () use (&$done, $rows) { $done++; WP_CLI::log("PICASSO_PROGRESS $done/$rows"); });
 WP_CLI::log('WooCommerce: importing sample products and photos (a few minutes)...');
 $importer = new WC_Product_CSV_Importer($csv, [
   'mapping' => (new Picasso_WC_Columns())->map($headers), 'parse' => true,
@@ -737,10 +1103,15 @@ WP_CLI::log(sprintf('WooCommerce: %d products and variations imported, %d failed
   count($r['imported'] ?? []) + count($r['imported_variations'] ?? []), count($r['failed'] ?? []), count($r['skipped'] ?? [])));
 foreach (array_slice($r['failed'] ?? [], 0, 5) as $e) { WP_CLI::warning('  ' . $e->get_error_message()); }
 }
+WP_CLI::log('PICASSO_RESULT products=' . count(wc_get_products(['limit' => -1, 'status' => 'publish', 'return' => 'ids'])));
+}
 
 // ---------- dummy customers and orders ----------
-if (getenv('PICASSO_ORDERS') === '0') { return; }
-if (get_option('picasso_sample_orders')) { WP_CLI::log('WooCommerce: sample orders are already there.'); return; }
+if (!$run('orders') || getenv('PICASSO_ORDERS') === '0') { return; }
+if (get_option('picasso_sample_orders')) {
+  WP_CLI::log('WooCommerce: sample orders are already there.');
+  WP_CLI::log('PICASSO_RESULT orders=' . (int) get_option('picasso_sample_orders')); return;
+}
 add_filter('pre_wp_mail', '__return_false');  // no emails for fake orders
 mt_srand(2026);
 $people = [
@@ -783,6 +1154,7 @@ $plan = array_merge(array_fill(0, 12, 'completed'), array_fill(0, 5, 'processing
 shuffle($plan);
 $made = 0;
 foreach ($plan as $i => $status) {
+  WP_CLI::log('PICASSO_PROGRESS ' . ($i + 1) . '/' . count($plan));
   try {
     $cust = $customers[$i % count($customers)];
     $order = wc_create_order(['customer_id' => $cust['id'], 'created_via' => 'picasso']);
@@ -810,6 +1182,7 @@ foreach ($plan as $i => $status) {
   } catch (Throwable $e) { WP_CLI::warning('  sample order skipped: ' . $e->getMessage()); }
 }
 update_option('picasso_sample_orders', $made);
+WP_CLI::log("PICASSO_RESULT orders=$made");
 WP_CLI::log(sprintf('WooCommerce: %d sample orders from %d US customers (completed, processing, on hold, pending, cancelled, refunded, failed).', $made, count($customers)));
 PHP
   cat > "$1/zips/picasso-kirki.php" <<'PHP'
@@ -830,6 +1203,9 @@ if (!class_exists(StoreSetupService::class) || !function_exists('Kirki\Ecommerce
   WP_CLI::warning('Kirki eCommerce is not active (or this build sets up differently), skipped.'); return;
 }
 $app = 'Kirki\Ecommerce\Framework\app';
+$part = getenv('PICASSO_PART') ?: 'all';  // settings | products | orders | all
+$run = function ($p) use ($part) { return $part === 'all' || $part === $p; };
+if ($run('settings')) {
 try {
   if (!Onboarding::is_completed()) {
     $dto = (new ReflectionClass(StoreSetupDTO::class))->newInstanceWithoutConstructor();
@@ -841,16 +1217,21 @@ try {
   }
   WP_CLI::log('Kirki eCommerce: US store (USD), store pages and US presets.');
 } catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce store setup failed: ' . $e->getMessage()); return; }
+}
 
-if (getenv('PICASSO_SEED') === '0') { return; }
+$base = getenv('PICASSO_SAMPLE_DATA') . '/kirki';
+$get = function ($url) {
+  $r = wp_remote_get($url, ['timeout' => 30]);
+  return (!is_wp_error($r) && wp_remote_retrieve_response_code($r) === 200) ? json_decode(wp_remote_retrieve_body($r), true) : null;
+};
+$catalog = null;
+if ($run('products') || $run('orders')) {
+  $catalog = $get("$base/other/products.json");
+  if (!is_array($catalog['products'] ?? null)) { WP_CLI::warning('Kirki eCommerce: could not download the sample products.'); return; }
+}
+if ($run('products') && getenv('PICASSO_SEED') !== '0') {
 try {
-  $base = getenv('PICASSO_SAMPLE_DATA') . '/kirki';
-  $get = function ($url) {
-    $r = wp_remote_get($url, ['timeout' => 30]);
-    return (!is_wp_error($r) && wp_remote_retrieve_response_code($r) === 200) ? json_decode(wp_remote_retrieve_body($r), true) : null;
-  };
-  $catalog = $get("$base/other/products.json"); $extra = $get("$base/other/attributes.json");
-  if (!is_array($catalog['products'] ?? null)) { throw new RuntimeException('could not download the sample products'); }
+  $extra = $get("$base/other/attributes.json");
   $merged = [];  // Kirki's common attributes + the sample data's own, merged by slug
   $common = (array) ($app()->make(PresetRepository::class)->get_common()['attributes'] ?? []);
   foreach (array_merge($common, (array) ($extra['attributes'] ?? [])) as $def) {
@@ -864,11 +1245,16 @@ try {
   $made = (new ProductSeeder($app()->make(MediaImporter::class), new PresetRepository($base)))->run($catalog, $merged);
   $app()->make(CouponSeeder::class)->run();
   WP_CLI::log(sprintf('Kirki eCommerce: %d of %d sample products created (ones already there are skipped), coupon WELCOME50 added (turned off).', (int) $made, count($catalog['products'])));
+  WP_CLI::log('PICASSO_RESULT products=' . count($catalog['products']));
 } catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample data failed: ' . $e->getMessage()); return; }
+}
 
 // ---------- dummy orders ----------
-if (getenv('PICASSO_ORDERS') === '0') { return; }
-if (get_option('picasso_sample_orders_kirki')) { WP_CLI::log('Kirki eCommerce: sample orders are already there.'); return; }
+if (!$run('orders') || getenv('PICASSO_ORDERS') === '0') { return; }
+if (get_option('picasso_sample_orders_kirki')) {
+  WP_CLI::log('Kirki eCommerce: sample orders are already there.');
+  WP_CLI::log('PICASSO_RESULT orders=' . (int) get_option('picasso_sample_orders_kirki')); return;
+}
 add_filter('pre_wp_mail', '__return_false');
 mt_srand(2026);
 try {
@@ -896,6 +1282,7 @@ try {
   shuffle($plan);
   $made = 0;
   foreach ($plan as $i => $status) {
+    WP_CLI::log('PICASSO_PROGRESS ' . ($i + 1) . '/' . count($plan));
     [$first, $last, $street, $city, $state, $zip] = $people[$i % count($people)];
     $method = $shipping->get_available_shipping_methods(['country' => 'US', 'state' => $state])[0]['id'] ?? null;
     if (!$method) { WP_CLI::warning("  no US shipping method for $city, order skipped"); continue; }
@@ -920,30 +1307,45 @@ try {
     $made++;
   }
   update_option('picasso_sample_orders_kirki', $made);
+  WP_CLI::log("PICASSO_RESULT orders=$made");
   WP_CLI::log(sprintf('Kirki eCommerce: %d sample orders (completed, shipped, paid, pending, cancelled).', $made));
 } catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample orders failed: ' . $e->getMessage()); }
 PHP
 }
 
-shop_setup() {  # name [loud] -> US settings + sample products/orders for the store plugins that are active
-  local name="$1" loud="${2:-0}" active ok=0
-  active="$(dc "$name" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r')"
+shop_part() {  # name script part -> runs one part of a store script in the WP-CLI container
+  local seed=1 orders=1; [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
+  dc "$1" run --rm -T -e PICASSO_PART="$3" -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" \
+    cli wp eval-file "/zips/$2" --user="$ADMIN_USER"
+}
+
+shop_active() { dc "$1" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r'; }
+
+shop_setup() {  # name [loud] [active] -> US settings + sample products/orders for the store plugins that are active
+  local name="$1" loud="${2:-0}" active="${3:-}" ok=0 seed=1 orders=1
+  [ -n "$active" ] || active="$(shop_active "$name")"
+  [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
   # -E: macOS grep doesn't understand \| in a basic pattern
   if ! printf '%s\n' "$active" | grep -qxE 'woocommerce|kirki-ecommerce'; then
     [ "$loud" = 1 ] && echo "!! '$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock." && return 1
     return 0
   fi
   write_shop_scripts "$(site_dir "$name")"
-  local seed=1 orders=1; [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
   if printf '%s\n' "$active" | grep -qx woocommerce; then
-    note "Setting up WooCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
-    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
-      || { echo "!! WooCommerce setup had a problem (see above)"; ok=1; }
+    ui_step "Setting up the US store · WooCommerce" 3
+    shop_part "$name" picasso-woo.php settings || { echo "!! WooCommerce store settings had a problem (see the log)"; ok=1; }
+    if [ $seed = 1 ]; then ui_step "Importing WooCommerce products and photos" 25
+      shop_part "$name" picasso-woo.php products || { echo "!! WooCommerce sample products had a problem (see the log)"; ok=1; }; fi
+    if [ $orders = 1 ]; then ui_step "Creating WooCommerce orders" 8
+      shop_part "$name" picasso-woo.php orders || { echo "!! WooCommerce sample orders had a problem (see the log)"; ok=1; }; fi
   fi
   if printf '%s\n' "$active" | grep -qx kirki-ecommerce; then
-    note "Setting up Kirki eCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
-    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
-      || { echo "!! Kirki eCommerce setup had a problem (see above)"; ok=1; }
+    ui_step "Setting up the US store · Kirki eCommerce" 5
+    shop_part "$name" picasso-kirki.php settings || { echo "!! Kirki eCommerce store setup had a problem (see the log)"; ok=1; }
+    if [ $seed = 1 ]; then ui_step "Importing Kirki eCommerce products and photos" 15
+      shop_part "$name" picasso-kirki.php products || { echo "!! Kirki eCommerce sample products had a problem (see the log)"; ok=1; }; fi
+    if [ $orders = 1 ]; then ui_step "Creating Kirki eCommerce orders" 6
+      shop_part "$name" picasso-kirki.php orders || { echo "!! Kirki eCommerce sample orders had a problem (see the log)"; ok=1; }; fi
   fi
   return $ok
 }
@@ -1048,48 +1450,73 @@ cmd_burn() {
   local name="$1" yes=0; [ "${2:-}" = "-y" ] && yes=1
   need_site "$name"
   if [ $yes = 0 ]; then
-    printf "Burn '%s' — containers, database and files will be gone for good. Type the name to confirm: " "$name"
+    printf "  %sBurn '%s'?%s Its containers, database and files will be gone for good.\n  Type the name to confirm: " "$C_RED" "$name" "$C_OFF"
     read -r ans; [ "$ans" = "$name" ] || die "Not confirmed. '$name' lives."
   fi
-  ensure_docker
-  dc "$name" --profile cli down -v --remove-orphans >/dev/null 2>&1
   local had; had="$(site_get "$name" HOST)"
-  rm -rf "$(site_dir "$name")"
-  [ -n "$had" ] && router_sync
+  ui_begin "Burning $name" 10 "$name"
+  ui_step "Checking Docker" 1; ensure_docker
+  ui_step "Removing $name's containers and database" 6; dc "$name" --profile cli down -v --remove-orphans
+  ui_step "Deleting $name's files" 1; rm -rf "$(site_dir "$name")"
+  ui_step "Updating addresses" 2; [ -n "$had" ] && router_sync
   echo "🔥 '$name' burned."
-  [ $yes = 1 ] || { echo; cmd_roll; }
+  ui_end ok
+  [ $yes = 1 ] || { echo "  🔥 '$name' burned."; echo; cmd_roll; }
 }
 
 cmd_scorch() {
-  local names; names="$(ls "$SITES" 2>/dev/null)"
+  local names n count; names="$(ls "$SITES" 2>/dev/null)"
   [ -n "$names" ] || { echo "Nothing to burn."; return; }
-  echo "This will burn: $(echo $names)"
-  printf "Type SCORCH to confirm: "; read -r ans; [ "$ans" = "SCORCH" ] || die "Not confirmed."
+  count=$(printf '%s\n' "$names" | grep -c .)
+  printf "  %sThis burns every site:%s %s\n  Type SCORCH to confirm: " "$C_RED" "$C_OFF" "$(echo $names)"
+  read -r ans; [ "$ans" = "SCORCH" ] || die "Not confirmed."
+  ui_begin "Burning all $count sites" $((count * 10)) scorch
   for n in $names; do cmd_burn "$n" -y; done
-  echo; cmd_roll
+  ui_end ok
+  echo "  🔥 All $count sites burned."; echo; cmd_roll
 }
 
 # ---------- sleep / wake / roll / peek ----------
-cmd_sleep() { [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1"; ensure_docker; dc "$1" stop >/dev/null && echo "😴 '$1' is asleep."; echo; cmd_roll; }
-cmd_wake()  {
-  [ $# -ge 1 ] || die "Usage: picasso wake <name>"; need_site "$1"; ensure_docker
-  [ -n "$(site_get "$1" HOST)" ] && router_sync
-  dc "$1" start >/dev/null && echo "☀️  '$1' is awake → $(site_url "$1")"; open_site "$1"; echo; cmd_roll
+cmd_sleep() {
+  [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1"
+  ui_begin "Putting $1 to sleep" 4 "$1"
+  ui_step "Checking Docker" 1; ensure_docker
+  ui_step "Stopping $1" 3; dc "$1" stop || { ui_end fail; die "Couldn't stop '$1'. See $(ui_short_log)"; }
+  ui_end ok
+  echo "  😴 '$1' is asleep. Nothing was deleted; wake it with: picasso wake $1"; echo; cmd_roll
 }
 
-cmd_roll() {
-  local any=0 up=0
+cmd_wake() {
+  [ $# -ge 1 ] || die "Usage: picasso wake <name>"; need_site "$1"
+  ui_begin "Waking $1" 8 "$1"
+  ui_step "Checking Docker" 1; ensure_docker
+  ui_step "Starting the address router" 2; [ -n "$(site_get "$1" HOST)" ] && router_sync
+  ui_step "Starting $1" 4; dc "$1" start || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }
+  ui_step "Opening the site" 1; open_site "$1"
+  ui_end ok
+  echo "  $C_GREEN●$C_OFF '$1' is awake → $(site_url "$1")"; echo; cmd_roll
+}
+
+cmd_roll() {  # your sites: ● awake  ○ asleep
+  local up=0 n d kind dot list="" count=0 w=44 line
   docker info >/dev/null 2>&1 && up=1
-  printf '%-16s %-10s %-34s %s\n' NAME KIND URL STATE
   for d in "$SITES"/*/; do
-    [ -d "$d" ] || continue; any=1
-    local n; n="$(basename "$d")"; local state="asleep"
-    if [ $up = 1 ]; then
-      [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && state="awake"
-    else state="(docker off)"; fi
-    printf '%-16s %-10s %-34s %s\n' "$n" "$(site_get "$n" TYPE)" "$(site_url "$n")" "$state"
+    [ -d "$d" ] || continue; n="$(basename "$d")"; count=$((count + 1))
+    case "$(site_get "$n" TYPE)" in joomla) kind=Joomla ;; wordpress) kind=WordPress ;; drupal) kind=Drupal ;; *) kind="?" ;; esac
+    if [ $up = 0 ]; then dot="$C_DIM?$C_OFF"
+    elif [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ]; then dot="$C_GREEN●$C_OFF"
+    else dot="$C_DIM○$C_OFF"; fi
+    line="$(printf '%-14s %-10s %s' "$n" "$kind" "$(site_url "$n")")"
+    [ $(( ${#line} + 4 )) -gt $w ] && w=$(( ${#line} + 4 ))
+    list="$list  $dot $line"$'\n'
   done
-  [ $any = 1 ] || echo "(no sites yet — try: picasso rise wp blog)"
+  echo "  ${C_BOLD}Your sites$C_OFF"
+  echo "  $C_DIM$(ui_rep ─ $w)$C_OFF"
+  if [ $count = 0 ]; then echo "  No sites yet. Make one: picasso rise wp blog"
+  else printf '%s' "$list"; fi
+  echo "  $C_DIM$(ui_rep ─ $w)$C_OFF"
+  if [ $up = 0 ]; then echo "  ${C_DIM}Docker is off, so awake/asleep is unknown · $count site$([ $count = 1 ] || echo s)$C_OFF"
+  else echo "  $C_GREEN●$C_OFF ${C_DIM}awake$C_OFF  $C_DIM○ asleep   · $count site$([ $count = 1 ] || echo s)$C_OFF"; fi
 }
 
 cmd_peek() {
@@ -1112,9 +1539,30 @@ cmd_stock() {
   local a; for a in "$@"; do case "$a" in --no-orders) NOORDERS=1 ;; *) die "Unknown option: $a" ;; esac; done
   ensure_docker
   [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$name" 2>/dev/null)" ] || die "'$name' is asleep. Run: picasso wake $name"
-  echo "picasso $VERSION"
-  if shop_setup "$name" 1; then echo "🛒 '$name' is stocked → $(site_url "$name")/wp-admin"
-  else echo "!! '$name' isn't fully stocked. Paste the lines above into an issue or to your agent."; return 1; fi
+  local active; active="$(shop_active "$name")"
+  printf '%s\n' "$active" | grep -qxE 'woocommerce|kirki-ecommerce' || die "'$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock."
+  ui_begin "Stocking $name · picasso $VERSION" "$(shop_weight "$active")" "$name"
+  local ok=0; shop_setup "$name" 1 "$active" || ok=1
+  if [ $ok = 0 ]; then ui_end ok; else ui_end fail "Finished with problems"; fi
+  local rows probs=() line
+  rows=("Shop|$(ui_result products) products · $(ui_result orders) orders · US store" "Admin|$(site_url "$name")/wp-admin" "Time|$(ui_secs "$UI_SECS")")
+  while IFS= read -r line; do [ -n "$line" ] && probs+=("$line"); done <<WARN
+$(ui_warnings)
+WARN
+  if [ ${#probs[@]} -gt 0 ]; then ui_card "$name is stocked" "${rows[@]}" -- "${probs[@]}"; else ui_card "$name is stocked" "${rows[@]}"; fi
+  return $ok
+}
+
+cmd_update() {
+  local before="$VERSION" after
+  ui_begin "Updating picasso" 3 update
+  ui_step "Downloading the newest picasso" 3
+  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
+  ui_end ok
+  after="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"
+  if [ "$after" = "$before" ]; then echo "  ✓ You already have the newest picasso ($after)."
+  else echo "  ✓ Updated picasso $before → $after. See what's new: picasso help"; fi
+  exit 0
 }
 
 # ---------- preset ----------
@@ -1158,6 +1606,11 @@ cmd_guide() {
 
 # ---------- dispatch ----------
 mkdir -p "$SITES"
+PLAIN="${PICASSO_PLAIN:-0}"; ARGS=()
+for a in "$@"; do if [ "$a" = --plain ]; then PLAIN=1; else ARGS+=("$a"); fi; done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+ui_init
+trap '[ "$UI" = 1 ] && { ui_stop_renderer; printf "\033[?25h" >&3; } 2>/dev/null' EXIT
 cmd="${1:-roll}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   rise)    cmd_rise "$@" ;;
@@ -1173,7 +1626,7 @@ case "$cmd" in
   install) cmd_install ;;
   guide)   cmd_guide ;;
   version|--version|-v) echo "picasso $VERSION" ;;
-  update)  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash; exit $? ;;
+  update)  cmd_update ;;
   help|-h|--help) help ;;
   *) echo "Unknown command '$cmd'"; help; exit 1 ;;
 esac

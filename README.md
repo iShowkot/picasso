@@ -28,6 +28,14 @@ Every new site opens in your browser already logged in, at its own address like 
 (Mac only; the first time, macOS asks for your password once). `http://localhost:<port>` always works too.
 Test login: `admin` / `Admin#Test12345`.
 
+## What you see
+Every command shows one progress bar with the current step, real counts where picasso has them
+(products 92/148, orders 12/24) and a timer. The details go to a log in `~/.picasso/logs/`.
+When it finishes you get a summary card: address, login, what was installed, and anything that needs a look.
+The WordPress plugin menu is a checklist: ↑↓ to move, Space to tick, Enter to start.
+Press Ctrl+C to stop a `rise`; picasso offers to burn the half-made site.
+Agents and scripts get plain one-line-per-step output automatically (or add `--plain`).
+
 ## Ready-made shops
 WordPress sites with **WooCommerce** or **Kirki eCommerce** don't start empty. picasso sets the store up for the US
 (USD, San Francisco address, pounds and inches for WooCommerce, US shipping) and imports the sample catalog from
