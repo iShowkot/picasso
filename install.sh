@@ -3,6 +3,9 @@
 set -e
 REPO="iShowkot/picasso"; BRANCH="main"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
+# Download the newest commit by its id: raw.githubusercontent.com caches "main" for up to 5 minutes.
+SHA="$(curl -fsSL -m 15 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null || true)"
+case "$SHA" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) RAW="https://raw.githubusercontent.com/$REPO/$SHA" ;; esac
 # Use local files only when this script is a real file (not piped from curl).
 here=""
 [ -f "${BASH_SOURCE[0]:-}" ] && here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

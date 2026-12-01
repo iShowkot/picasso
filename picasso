@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.5.2"
+VERSION="1.5.3"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -926,11 +926,11 @@ PHP
 }
 
 shop_setup() {  # name [loud] -> US settings + sample products/orders for the store plugins that are active
-  local name="$1" loud="${2:-0}" active
+  local name="$1" loud="${2:-0}" active ok=0
   active="$(dc "$name" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r')"
   # -E: macOS grep doesn't understand \| in a basic pattern
   if ! printf '%s\n' "$active" | grep -qxE 'woocommerce|kirki-ecommerce'; then
-    [ "$loud" = 1 ] && echo "!! '$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock."
+    [ "$loud" = 1 ] && echo "!! '$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock." && return 1
     return 0
   fi
   write_shop_scripts "$(site_dir "$name")"
@@ -938,13 +938,14 @@ shop_setup() {  # name [loud] -> US settings + sample products/orders for the st
   if printf '%s\n' "$active" | grep -qx woocommerce; then
     note "Setting up WooCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
     dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
-      || echo "!! WooCommerce setup had a problem (see above)"
+      || { echo "!! WooCommerce setup had a problem (see above)"; ok=1; }
   fi
   if printf '%s\n' "$active" | grep -qx kirki-ecommerce; then
     note "Setting up Kirki eCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
     dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
-      || echo "!! Kirki eCommerce setup had a problem (see above)"
+      || { echo "!! Kirki eCommerce setup had a problem (see above)"; ok=1; }
   fi
+  return $ok
 }
 
 # ---------- auto-login + open ----------
@@ -1111,8 +1112,9 @@ cmd_stock() {
   local a; for a in "$@"; do case "$a" in --no-orders) NOORDERS=1 ;; *) die "Unknown option: $a" ;; esac; done
   ensure_docker
   [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$name" 2>/dev/null)" ] || die "'$name' is asleep. Run: picasso wake $name"
-  shop_setup "$name" 1
-  echo "🛒 '$name' is stocked → $(site_url "$name")/wp-admin"
+  echo "picasso $VERSION"
+  if shop_setup "$name" 1; then echo "🛒 '$name' is stocked → $(site_url "$name")/wp-admin"
+  else echo "!! '$name' isn't fully stocked. Paste the lines above into an issue or to your agent."; return 1; fi
 }
 
 # ---------- preset ----------
