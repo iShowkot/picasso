@@ -1430,20 +1430,6 @@ cmd_live() {  # refreshing roll call for a spare Terminal tab
   while true; do clear; echo "picasso — live (Ctrl+C to stop)   $(date '+%H:%M:%S')"; echo; cmd_roll; sleep 3; done
 }
 
-rose() {  # success banner
-  local name="$1" base type; base="$(site_url "$name")"; type="$(site_get "$name" TYPE)"
-  echo
-  echo "🔥 '$name' has risen  →  $base"
-  case "$type" in
-    joomla)    echo "   Admin: $base/administrator   ($ADMIN_USER / $ADMIN_PASS)" ;;
-    wordpress) echo "   Admin: $base/wp-admin   ($ADMIN_USER / $ADMIN_PASS)" ;;
-    drupal)    echo "   Finish in the web installer. Choose MySQL/MariaDB → Advanced:"
-               echo "   database: drupal   user: drupal   password: drupal   host: db" ;;
-  esac
-  [ -n "$(site_get "$name" HOST)" ] && echo "   Typing it yourself? Add http:// or a slash ($(site_get "$name" HOST)/) so the browser doesn't search for it."
-  echo "   Burn it:  picasso burn $name"
-}
-
 # ---------- burn ----------
 cmd_burn() {
   [ $# -ge 1 ] || die "Usage: picasso burn <name>"
