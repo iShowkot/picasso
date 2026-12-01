@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.6.2"
+VERSION="1.6.3"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -31,7 +31,7 @@ RISE_NAME=""
 # While a command runs, everything picasso prints goes to a log file and one progress bar is drawn instead.
 # The bar is redrawn by a small background loop that reads a status file ($UI_STATE) and the newest
 # "PICASSO_PROGRESS a/b" line in the log. Without a terminal (or with --plain), one line per step is printed.
-UI=0; UI_DEPTH=0; UI_FANCY=0; UI_PID=""; UI_LOG=""; UI_STATE=""; UI_TOTAL=100; UI_DONE=0; UI_W=0; UI_T0=0; UI_SECS=0; UI_LABEL=""
+UI=0; UI_START=1; UI_DEPTH=0; UI_FANCY=0; UI_PID=""; UI_LOG=""; UI_STATE=""; UI_TOTAL=100; UI_DONE=0; UI_W=0; UI_T0=0; UI_SECS=0; UI_LABEL=""
 C_BLUE=""; C_GREEN=""; C_RED=""; C_DIM=""; C_BOLD=""; C_AMBER=""; C_OFF=""
 
 ui_init() {
@@ -104,7 +104,10 @@ ui_begin() {  # title total_weight log_name
   UI_DONE=0; UI_W=0; UI_T0=$(date +%s); UI_STEP_T0=$UI_T0; UI_FROM=0; UI_LABEL="Starting"
   mkdir -p "$PICASSO_HOME/logs"
   UI_LOG="$PICASSO_HOME/logs/${3:-picasso}.log"; UI_STATE="$PICASSO_HOME/logs/.ui-$$"
-  printf '=== picasso %s · %s · %s\n' "$VERSION" "$1" "$(date)" > "$UI_LOG"
+  # logs keep every run (a burn no longer wipes the record of the rise); keep the newest ~4000 lines
+  if [ -f "$UI_LOG" ] && [ "$(wc -l < "$UI_LOG")" -gt 6000 ]; then tail -n 4000 "$UI_LOG" > "$UI_LOG.tmp" && mv -f "$UI_LOG.tmp" "$UI_LOG"; fi
+  UI_START=$(( $( (cat "$UI_LOG" 2>/dev/null || true) | wc -l) + 1 ))
+  printf '\n=== picasso %s · %s · %s\n' "$VERSION" "$1" "$(date)" >> "$UI_LOG"
   exec 3>&1 4>&2
   exec >>"$UI_LOG" 2>&1
   printf '\n  %s%s%s\n' "$C_BOLD" "$1" "$C_OFF" >&3
@@ -166,12 +169,12 @@ ui_end() {  # ok|fail [words] -> final bar, gives the terminal back
 
 ui_warnings() {  # the log's problems, one per line ("!! ..." from picasso, "Warning: ..." from WP-CLI)
   [ -f "$UI_LOG" ] || return 0
-  grep -aE '^(!! |Warning: )' "$UI_LOG" | grep -av ' on line [0-9]' | sed 's/^!! //; s/^Warning: //; s/^ *//' | awk '!seen[$0]++'
+  tail -n +"$UI_START" "$UI_LOG" | grep -aE '^(!! |Warning: )' | grep -av ' on line [0-9]' | sed 's/^!! //; s/^Warning: //; s/^ *//' | awk '!seen[$0]++'
 }
 
 ui_result() {  # key -> values from "PICASSO_RESULT key=value" lines in the log, joined with " · "
   [ -f "$UI_LOG" ] || return 0
-  grep -a "PICASSO_RESULT $1=" "$UI_LOG" | sed "s/.*PICASSO_RESULT $1=//" | awk '!seen[$0]++' | paste -sd'|' - | sed 's/|/ · /g'
+  tail -n +"$UI_START" "$UI_LOG" | grep -a "PICASSO_RESULT $1=" | sed "s/.*PICASSO_RESULT $1=//" | awk '!seen[$0]++' | paste -sd'|' - | sed 's/|/ · /g'
 }
 
 ui_short_log() { echo "$UI_LOG" | sed "s|^$HOME|~|"; }
