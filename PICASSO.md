@@ -11,7 +11,7 @@ Read it fully before acting, and follow **Rules**.
 
 1. Confirm with the user before anything destructive: `burn`, `scorch`, or deleting Docker images, volumes or containers.
 2. Never touch Docker resources outside `picasso-*` projects unless the user explicitly says so.
-3. Report real results. If `rise` prints `!!`, a "Needs attention" list or a timeout, say so. Don't claim success.
+3. Report real results. If the summary card has a "Needs a look" section, the bar ends red, or the log shows `!!` lines, say so. Don't claim success.
 4. The admin login is a throwaway test value. Never use or store the user's real credentials.
 
 ## Files
@@ -113,13 +113,13 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
    GitHub (JoomShaper/helix-ultimate, skipping `j3`/`security` builds). Makes it the default site template.
 3. Loads `seed.sql` if EasyStore's tables exist: 4 categories, 3 brands, 3 tags, 12 products (some on sale or featured,
    one out of stock). No images, orders, coupons or shop menu item.
-4. Ends with an **Installed** list and a **Needs attention** list.
+4. Ends with the summary card: what was installed (`PICASSO_RESULT` lines in the log) and a **Needs a look** section.
 
 `--bare` = plain Joomla only. `--no-seed` skips the dummy data. `--no-helix` skips Helix. `--ext=` installs extra
 extension zips found by file name in Downloads.
 
 **WordPress (`wp`)**: installs WordPress, sets pretty permalinks, then plugins. With no `--plugins` and a real terminal,
-it shows a numbered menu with the file each item will use. It never asks about themes: the default theme stays unless
+it shows a checklist with the file each item will use (numbered menu without a terminal). It never asks about themes: the default theme stays unless
 `--theme=` is passed. Agents usually have no TTY, so pass `--plugins=... --no-ask`.
 
 **Ready-made shops (WordPress)**: after plugins, `shop_setup` checks which store plugins are active and runs a PHP

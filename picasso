@@ -241,6 +241,7 @@ picasso — local sites that rise and burn on command
 
   picasso update                         get the latest picasso + guide from GitHub
   picasso guide                          open the printable PDF command guide
+  picasso version                        show which picasso you have
   picasso stock <name> [--no-orders]     fill a WordPress shop: US setup + sample products and orders
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
