@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -47,7 +47,8 @@ Rise options:
   --theme=slug            WordPress theme to install & activate
   --preset=name           same as --plugins=@name
   --bare                  Joomla only: plain Joomla, none of the extensions
-  --no-seed / --no-helix  Joomla: skip the dummy data / skip Helix Ultimate
+  --no-seed               skip sample products (Joomla EasyStore, WooCommerce, Kirki eCommerce)
+  --no-helix              Joomla: skip Helix Ultimate
   --ext=a.zip,b.zip       Joomla: extra extensions (zip file names found in Downloads)
   --no-ask                don't show the plugin menu
   --no-open               don't open the browser when the site is ready
@@ -628,6 +629,7 @@ EOF
       note "Plugin: ${src##*/}"; dc "$name" run --rm -T cli wp plugin install "$src" --activate || echo "!! plugin '${src##*/}' failed"
     done
   done
+  shop_setup "$name"
   wordpress_autologin "$name" "$(site_get "$name" TOKEN)" || echo "!! auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
   rose "$name"
 }
@@ -668,6 +670,137 @@ EOF
   [ -n "$(site_get "$name" HOST)" ] && router_sync
   wait_http "http://localhost:$port/core/install.php" 180 || { echo "Drupal didn't come up."; return 1; }
   rose "$name"
+}
+
+# ---------- shop setup: US store + sample products (github.com/iShowkot/ecommerce-sample-data) ----------
+SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
+
+write_shop_scripts() {  # dir -> PHP scripts the WP-CLI container runs from /zips
+  cat > "$1/zips/picasso-woo.php" <<'PHP'
+<?php
+// picasso: WooCommerce set up for the US, plus sample products. Run: wp eval-file picasso-woo.php --user=admin
+if (!class_exists('WooCommerce')) { WP_CLI::warning('WooCommerce is not active, skipped.'); return; }
+$base = getenv('PICASSO_SAMPLE_DATA');
+foreach ([
+  'woocommerce_default_country' => 'US:CA', 'woocommerce_store_address' => '1 Market Street',
+  'woocommerce_store_city' => 'San Francisco', 'woocommerce_store_postcode' => '94105',
+  'woocommerce_currency' => 'USD', 'woocommerce_currency_pos' => 'left',
+  'woocommerce_price_thousand_sep' => ',', 'woocommerce_price_decimal_sep' => '.', 'woocommerce_price_num_decimals' => '2',
+  'woocommerce_weight_unit' => 'lbs', 'woocommerce_dimension_unit' => 'in',
+  'woocommerce_calc_taxes' => 'no', 'woocommerce_coming_soon' => 'no', 'woocommerce_store_pages_only' => 'no',
+] as $k => $v) { update_option($k, $v); }
+update_option('woocommerce_onboarding_profile', ['completed' => true, 'skipped' => true]);
+delete_transient('_wc_activation_redirect');
+if (class_exists('WC_Install')) { WC_Install::create_pages(); }
+if (!get_option('picasso_us_shipping')) {
+  $zone = new WC_Shipping_Zone();
+  $zone->set_zone_name('United States'); $zone->add_location('US', 'country'); $zone->save();
+  $flat = $zone->add_shipping_method('flat_rate');
+  update_option("woocommerce_flat_rate_{$flat}_settings", ['title' => 'Flat rate', 'tax_status' => 'taxable', 'cost' => '5.00']);
+  $free = $zone->add_shipping_method('free_shipping');
+  update_option("woocommerce_free_shipping_{$free}_settings", ['title' => 'Free shipping', 'requires' => 'min_amount', 'min_amount' => '100', 'ignore_discounts' => 'no']);
+  update_option('picasso_us_shipping', 1);
+}
+foreach (['cod', 'cheque'] as $gw) {  // offline payments, so checkout can be tested
+  update_option("woocommerce_{$gw}_settings", array_merge((array) get_option("woocommerce_{$gw}_settings", []), ['enabled' => 'yes']));
+}
+WP_CLI::log('WooCommerce: US store (USD, lbs/in, US shipping: $5 flat, free over $100, offline payments).');
+
+if (getenv('PICASSO_SEED') === '0') { return; }
+if (wc_get_product_id_by_sku('ESD-TEE')) { WP_CLI::log('WooCommerce: sample products are already there.'); return; }
+require_once ABSPATH . 'wp-admin/includes/file.php';
+require_once ABSPATH . 'wp-admin/includes/media.php';
+require_once ABSPATH . 'wp-admin/includes/image.php';
+require_once ABSPATH . 'wp-admin/includes/class-wp-importer.php';  // the controller below needs WP_Importer
+include_once WC_ABSPATH . 'includes/import/class-wc-product-csv-importer.php';
+include_once WC_ABSPATH . 'includes/admin/importers/class-wc-product-csv-importer-controller.php';
+class Picasso_WC_Columns extends WC_Product_CSV_Importer_Controller {  // its constructor loads the column-name rules
+  public function map(array $headers) { return $this->auto_map_columns($headers, false); }
+}
+$csv = download_url("$base/woocommerce/products-imperial.csv", 60);
+if (is_wp_error($csv)) { WP_CLI::warning('WooCommerce: could not download the sample products: ' . $csv->get_error_message()); return; }
+$fh = fopen($csv, 'r'); $headers = fgetcsv($fh, 0, ',', '"', '\\'); fclose($fh);
+$headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+WP_CLI::log('WooCommerce: importing sample products and photos (a few minutes)...');
+$importer = new WC_Product_CSV_Importer($csv, [
+  'mapping' => (new Picasso_WC_Columns())->map($headers), 'parse' => true,
+  'update_existing' => false, 'delimiter' => ',', 'prevent_timeouts' => false, 'lines' => -1,
+]);
+$r = $importer->import();
+@unlink($csv);
+WP_CLI::log(sprintf('WooCommerce: %d products and variations imported, %d failed, %d skipped.',
+  count($r['imported'] ?? []) + count($r['imported_variations'] ?? []), count($r['failed'] ?? []), count($r['skipped'] ?? [])));
+foreach (array_slice($r['failed'] ?? [], 0, 5) as $e) { WP_CLI::warning('  ' . $e->get_error_message()); }
+PHP
+  cat > "$1/zips/picasso-kirki.php" <<'PHP'
+<?php
+// picasso: Kirki eCommerce set up for the US, plus sample products. Run: wp eval-file picasso-kirki.php --user=admin
+use Kirki\Ecommerce\App\DTO\Onboarding\StoreSetupDTO;
+use Kirki\Ecommerce\App\Services\StoreSetupService;
+use Kirki\Ecommerce\App\Supports\Onboarding;
+use Kirki\Ecommerce\App\Setup\Presets\PresetRepository;
+use Kirki\Ecommerce\App\Setup\ProductSeeder;
+use Kirki\Ecommerce\App\Setup\MediaImporter;
+use Kirki\Ecommerce\App\Setup\CouponSeeder;
+
+if (!class_exists(StoreSetupService::class) || !function_exists('Kirki\Ecommerce\Framework\app')) {
+  WP_CLI::warning('Kirki eCommerce is not active (or this build sets up differently), skipped.'); return;
+}
+$app = 'Kirki\Ecommerce\Framework\app';
+try {
+  if (!Onboarding::is_completed()) {
+    $dto = (new ReflectionClass(StoreSetupDTO::class))->newInstanceWithoutConstructor();
+    $dto->store_name = get_bloginfo('name'); $dto->industry = 'other'; $dto->country = 'US';
+    $dto->store_address = ['address_line_1' => '1 Market Street', 'city' => 'San Francisco', 'postal_code' => '94105'];
+    $dto->currency = 'USD'; $dto->is_tax_enabled = false; $dto->is_tax_inclusive_price = false; $dto->store_tax_id = null;
+    $app()->make(StoreSetupService::class)->setup($dto);
+    Onboarding::mark_completed();
+  }
+  WP_CLI::log('Kirki eCommerce: US store (USD), store pages and US presets.');
+} catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce store setup failed: ' . $e->getMessage()); return; }
+
+if (getenv('PICASSO_SEED') === '0') { return; }
+try {
+  $base = getenv('PICASSO_SAMPLE_DATA') . '/kirki';
+  $get = function ($url) {
+    $r = wp_remote_get($url, ['timeout' => 30]);
+    return (!is_wp_error($r) && wp_remote_retrieve_response_code($r) === 200) ? json_decode(wp_remote_retrieve_body($r), true) : null;
+  };
+  $catalog = $get("$base/other/products.json"); $extra = $get("$base/other/attributes.json");
+  if (!is_array($catalog['products'] ?? null)) { throw new RuntimeException('could not download the sample products'); }
+  $merged = [];  // Kirki's common attributes + the sample data's own, merged by slug
+  $common = (array) ($app()->make(PresetRepository::class)->get_common()['attributes'] ?? []);
+  foreach (array_merge($common, (array) ($extra['attributes'] ?? [])) as $def) {
+    $slug = $def['slug'] ?? '';
+    if (!isset($merged[$slug])) { $merged[$slug] = $def; continue; }
+    $merged[$slug]['values'] = array_merge($merged[$slug]['values'] ?? [], $def['values'] ?? []);
+  }
+  $catalog['set'] = 'other';
+  WP_CLI::log('Kirki eCommerce: importing sample products and photos...');
+  // Images download from <base>/other/images/, so they come from the sample-data repo too.
+  $made = (new ProductSeeder($app()->make(MediaImporter::class), new PresetRepository($base)))->run($catalog, $merged);
+  $app()->make(CouponSeeder::class)->run();
+  WP_CLI::log(sprintf('Kirki eCommerce: %d of %d sample products created (ones already there are skipped), coupon WELCOME50 added (turned off).', (int) $made, count($catalog['products'])));
+} catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample data failed: ' . $e->getMessage()); }
+PHP
+}
+
+shop_setup() {  # name -> US settings + sample products for the store plugins that are active
+  local name="$1" active
+  active="$(dc "$name" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r')"
+  echo "$active" | grep -qx 'woocommerce\|kirki-ecommerce' || return 0
+  write_shop_scripts "$(site_dir "$name")"
+  local seed=1; [ "$NOSEED" = 1 ] && seed=0
+  if echo "$active" | grep -qx woocommerce; then
+    note "Setting up WooCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
+    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
+      || echo "!! WooCommerce setup had a problem (see above)"
+  fi
+  if echo "$active" | grep -qx kirki-ecommerce; then
+    note "Setting up Kirki eCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
+    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
+      || echo "!! Kirki eCommerce setup had a problem (see above)"
+  fi
 }
 
 # ---------- auto-login + open ----------

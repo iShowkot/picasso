@@ -28,6 +28,13 @@ Every new site opens in your browser already logged in, at its own address like 
 (Mac only; the first time, macOS asks for your password once). `http://localhost:<port>` always works too.
 Test login: `admin` / `Admin#Test12345`.
 
+## Ready-made shops
+WordPress sites with **WooCommerce** or **Kirki eCommerce** don't start empty. picasso sets the store up for the US
+(USD, San Francisco address, pounds and inches for WooCommerce, US shipping) and imports the sample catalog from
+[ecommerce-sample-data](https://github.com/iShowkot/ecommerce-sample-data): products, variations and photos.
+WooCommerce also gets offline payments (cash on delivery, check) so you can test checkout.
+Skip the products with `--no-seed`.
+
 ## Product zips (automatic)
 Keep product zips anywhere in `~/Downloads` (subfolders are fine). picasso finds them by name and always
 uses the **newest build**: highest version in the file name, then the newest download.

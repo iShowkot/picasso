@@ -489,13 +489,14 @@ def page_two(k):
         ("Login", "Sites open already logged in.   User: admin   Password: Admin#Test12345"),
         ("Product zips", "Leave them anywhere in Downloads. picasso uses the newest build."),
         ("Pro plugins", "Tutor LMS, Kirki and Growfund also install their Pro zip."),
+        ("Ready-made shops", "WooCommerce and Kirki eCommerce start with sample products, set up for the US."),
         ("WordPress menu", "picasso asks which plugins you want. Type the numbers, press Enter."),
         ("After a restart", "Your sites are asleep. Use  wake  to bring them back."),
         ("One name, one site", "Two sites can't share a name, even if one is Joomla and one is WordPress."),
     ]:
         k.setFillColor(INK); k.setFont("Helvetica-Bold", 10.5); k.drawString(M, y, b)
         sz = fit(t, "Helvetica", 10.5, W - 2 * M - 40 * mm)
-        k.setFont("Helvetica", sz); k.drawString(M + 40 * mm, y, t); y -= 7 * mm
+        k.setFont("Helvetica", sz); k.drawString(M + 40 * mm, y, t); y -= 6.5 * mm
 
     y -= 3 * mm; heading(k, y, "Oops, wrong brush", RED); y -= 9 * mm
     mascot(k, W - M - 40 * mm, y - 62 * mm, 0.27 * mm, mood="puzzled")
@@ -509,7 +510,7 @@ def page_two(k):
     ]:
         k.setFillColor(RED); k.setFont("Helvetica-Bold", 10.5); k.drawString(M, y, a)
         sz = fit(b, "Helvetica", 10.5, textw - 6 * mm)
-        k.setFillColor(INK); k.setFont("Helvetica", sz); k.drawString(M + 6 * mm, y - 5.2 * mm, b); y -= 12 * mm
+        k.setFillColor(INK); k.setFont("Helvetica", sz); k.drawString(M + 6 * mm, y - 5.2 * mm, b); y -= 11.5 * mm
     footer(k, 3)
 
 

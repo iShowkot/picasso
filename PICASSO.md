@@ -105,6 +105,21 @@ extension zips found by file name in Downloads.
 it shows a numbered menu with the file each item will use. It never asks about themes: the default theme stays unless
 `--theme=` is passed. Agents usually have no TTY, so pass `--plugins=... --no-ask`.
 
+**Ready-made shops (WordPress)**: after plugins, `shop_setup` checks which store plugins are active and runs a PHP
+script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written into the site's `zips/` folder):
+- **WooCommerce** (`picasso-woo.php`): US options (`US:CA`, San Francisco address, USD, `lbs`/`in`, no tax, coming-soon off,
+  onboarding skipped), store pages, a "United States" shipping zone ($5 flat rate, free over $100), cash on delivery and
+  check enabled. Then imports `woocommerce/products-imperial.csv` from the sample-data repo with WooCommerce's own
+  `WC_Product_CSV_Importer` (column names mapped by its controller's `auto_map_columns`; needs `class-wp-importer.php`).
+  Skipped if SKU `ESD-TEE` already exists.
+- **Kirki eCommerce** (`picasso-kirki.php`): runs Kirki's own `StoreSetupService::setup()` with country US, currency USD,
+  tax off, industry `other` (same as the wizard's Create Store), then `ProductSeeder::run()` with a `PresetRepository`
+  pointed at `<sample-data>/kirki`, so products **and photos** come from the sample-data repo; adds the inactive
+  `WELCOME50` coupon. These are Kirki internals (checked against its `dev` branch); if a build differs, the script warns
+  and the site still works.
+- Source: `SAMPLE_DATA` at the top of `picasso` (jsDelivr, `@main`). `--no-seed` keeps the US settings but skips products.
+- **Unverified on a live site yet**: run both once and check the product counts and photos.
+
 **Drupal (`dr`)**: starts Drupal 10 and opens its web installer. No plugins, no auto-login.
 
 **Auto-open and auto-login**: after `rise`, the browser opens the admin already logged in. Joomla gets a system plugin
