@@ -33,7 +33,12 @@ WordPress sites with **WooCommerce** or **Kirki eCommerce** don't start empty. p
 (USD, San Francisco address, pounds and inches for WooCommerce, US shipping) and imports the sample catalog from
 [ecommerce-sample-data](https://github.com/iShowkot/ecommerce-sample-data): products, variations and photos.
 WooCommerce also gets offline payments (cash on delivery, check) so you can test checkout.
-Skip the products with `--no-seed`.
+
+They also get **sample orders** from eight US customers, spread over the last two months, in different states
+(completed, processing, shipped, on hold, pending, cancelled, refunded), so the orders screens and reports aren't empty.
+
+Skip products and orders with `--no-seed`, or just the orders with `--no-orders`.
+**FluentCart** and **SureCart** aren't pre-filled yet (see PICASSO.md for why).
 
 ## Product zips (automatic)
 Keep product zips anywhere in `~/Downloads` (subfolders are fine). picasso finds them by name and always

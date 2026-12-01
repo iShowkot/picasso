@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.4.0"
+VERSION="1.5.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -14,7 +14,7 @@ ADMIN_PASS="Admin#Test12345"
 ADMIN_MAIL="admin@example.com"
 START_PORT=8081
 PRESETS="$PICASSO_HOME/presets"
-PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOHELIX=0; NOOPEN=0
+PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; NOOPEN=0
 
 die()  { echo "✗ $*" >&2; exit 1; }
 note() { echo "→ $*"; }
@@ -47,7 +47,8 @@ Rise options:
   --theme=slug            WordPress theme to install & activate
   --preset=name           same as --plugins=@name
   --bare                  Joomla only: plain Joomla, none of the extensions
-  --no-seed               skip sample products (Joomla EasyStore, WooCommerce, Kirki eCommerce)
+  --no-seed               skip sample products and orders (Joomla EasyStore, WooCommerce, Kirki eCommerce)
+  --no-orders             keep the sample products, skip the sample customers and orders
   --no-helix              Joomla: skip Helix Ultimate
   --ext=a.zip,b.zip       Joomla: extra extensions (zip file names found in Downloads)
   --no-ask                don't show the plugin menu
@@ -366,6 +367,7 @@ cmd_rise() {
       --bare) BARE=1 ;;
       --no-open) NOOPEN=1 ;;
       --no-seed) NOSEED=1 ;;
+      --no-orders) NOORDERS=1 ;;
       --no-helix) NOHELIX=1 ;;
       --zips=*) zips="${a#--zips=}" ;;
       --plugins=*) PLUGINS="${a#--plugins=}" ;;
@@ -707,7 +709,7 @@ foreach (['cod', 'cheque'] as $gw) {  // offline payments, so checkout can be te
 WP_CLI::log('WooCommerce: US store (USD, lbs/in, US shipping: $5 flat, free over $100, offline payments).');
 
 if (getenv('PICASSO_SEED') === '0') { return; }
-if (wc_get_product_id_by_sku('ESD-TEE')) { WP_CLI::log('WooCommerce: sample products are already there.'); return; }
+if (wc_get_product_id_by_sku('ESD-TEE')) { WP_CLI::log('WooCommerce: sample products are already there.'); } else {
 require_once ABSPATH . 'wp-admin/includes/file.php';
 require_once ABSPATH . 'wp-admin/includes/media.php';
 require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -731,6 +733,81 @@ $r = $importer->import();
 WP_CLI::log(sprintf('WooCommerce: %d products and variations imported, %d failed, %d skipped.',
   count($r['imported'] ?? []) + count($r['imported_variations'] ?? []), count($r['failed'] ?? []), count($r['skipped'] ?? [])));
 foreach (array_slice($r['failed'] ?? [], 0, 5) as $e) { WP_CLI::warning('  ' . $e->get_error_message()); }
+}
+
+// ---------- dummy customers and orders ----------
+if (getenv('PICASSO_ORDERS') === '0') { return; }
+if (get_option('picasso_sample_orders')) { WP_CLI::log('WooCommerce: sample orders are already there.'); return; }
+add_filter('pre_wp_mail', '__return_false');  // no emails for fake orders
+mt_srand(2026);
+$people = [
+  ['Emma', 'Johnson', '418 Oak Street', 'Austin', 'TX', '78701'],
+  ['Liam', 'Carter', '55 Pine Avenue', 'Seattle', 'WA', '98101'],
+  ['Olivia', 'Martinez', '1200 Sunset Boulevard', 'Los Angeles', 'CA', '90026'],
+  ['Noah', 'Williams', '88 Lake Shore Drive', 'Chicago', 'IL', '60611'],
+  ['Ava', 'Thompson', '310 Bay Street', 'Miami', 'FL', '33131'],
+  ['Ethan', 'Brooks', '27 Beacon Street', 'Boston', 'MA', '02108'],
+  ['Sophia', 'Nguyen', '640 Broadway', 'New York', 'NY', '10012'],
+  ['Mason', 'Reed', '95 Market Street', 'San Francisco', 'CA', '94105'],
+];
+$sellable = [];
+foreach (wc_get_products(['limit' => -1, 'status' => 'publish', 'type' => ['simple', 'variable']]) as $p) {
+  foreach ($p->is_type('variable') ? array_map('wc_get_product', $p->get_children()) : [$p] as $item) {
+    if ($item && $item->is_purchasable() && $item->is_in_stock() && $item->get_price() !== '') { $sellable[] = $item; }
+  }
+}
+if (!$sellable) { WP_CLI::warning('WooCommerce: no products to put in sample orders.'); return; }
+$customers = [];
+foreach ($people as $pp) {
+  [$first, $last, $street, $city, $state, $zip] = $pp;
+  $email = strtolower("$first.$last@example.com");
+  $address = ['first_name' => $first, 'last_name' => $last, 'address_1' => $street, 'city' => $city,
+              'state' => $state, 'postcode' => $zip, 'country' => 'US'];
+  $uid = email_exists($email);
+  if (!$uid) {
+    $uid = wc_create_new_customer($email, strtolower($first . $last), wp_generate_password(), ['first_name' => $first, 'last_name' => $last]);
+    if (is_wp_error($uid)) { $uid = 0; }
+  }
+  if ($uid) {
+    $c = new WC_Customer($uid);
+    foreach ($address as $k => $v) { $c->{"set_billing_$k"}($v); $c->{"set_shipping_$k"}($v); }
+    $c->set_billing_email($email); $c->save();
+  }
+  $customers[] = ['id' => (int) $uid, 'email' => $email, 'address' => $address];
+}
+$plan = array_merge(array_fill(0, 12, 'completed'), array_fill(0, 5, 'processing'), array_fill(0, 2, 'on-hold'),
+                    ['pending', 'pending', 'cancelled', 'refunded', 'failed']);
+shuffle($plan);
+$made = 0;
+foreach ($plan as $i => $status) {
+  try {
+    $cust = $customers[$i % count($customers)];
+    $order = wc_create_order(['customer_id' => $cust['id'], 'created_via' => 'picasso']);
+    for ($n = mt_rand(1, 3); $n > 0; $n--) { $order->add_product($sellable[mt_rand(0, count($sellable) - 1)], mt_rand(1, 2)); }
+    $order->set_address($cust['address'] + ['email' => $cust['email']], 'billing');
+    $order->set_address($cust['address'], 'shipping');
+    $order->calculate_totals(false);
+    $free = (float) $order->get_subtotal() >= 100;
+    $ship = new WC_Order_Item_Shipping();
+    $ship->set_method_title($free ? 'Free shipping' : 'Flat rate');
+    $ship->set_method_id($free ? 'free_shipping' : 'flat_rate');
+    $ship->set_total($free ? 0 : 5);
+    $order->add_item($ship);
+    $gw = mt_rand(0, 1) ? 'cod' : 'cheque';
+    $order->set_payment_method($gw);
+    $order->set_payment_method_title($gw === 'cod' ? 'Cash on delivery' : 'Check payments');
+    $order->calculate_totals(false);
+    $when = time() - mt_rand(1, 60) * DAY_IN_SECONDS - mt_rand(0, DAY_IN_SECONDS);
+    $order->set_date_created($when);
+    if (in_array($status, ['completed', 'processing', 'refunded'], true)) { $order->set_date_paid($when + HOUR_IN_SECONDS); }
+    if ($status === 'completed') { $order->set_date_completed($when + 3 * DAY_IN_SECONDS); }
+    $order->set_status($status, 'Sample order created by picasso.');
+    $order->save();
+    $made++;
+  } catch (Throwable $e) { WP_CLI::warning('  sample order skipped: ' . $e->getMessage()); }
+}
+update_option('picasso_sample_orders', $made);
+WP_CLI::log(sprintf('WooCommerce: %d sample orders from %d US customers (completed, processing, on hold, pending, cancelled, refunded, failed).', $made, count($customers)));
 PHP
   cat > "$1/zips/picasso-kirki.php" <<'PHP'
 <?php
@@ -742,6 +819,9 @@ use Kirki\Ecommerce\App\Setup\Presets\PresetRepository;
 use Kirki\Ecommerce\App\Setup\ProductSeeder;
 use Kirki\Ecommerce\App\Setup\MediaImporter;
 use Kirki\Ecommerce\App\Setup\CouponSeeder;
+use Kirki\Ecommerce\App\Models\Variant;
+use Kirki\Ecommerce\App\Models\Order as OrderModel;
+use Kirki\Ecommerce\App\Services\ShippingService;
 
 if (!class_exists(StoreSetupService::class) || !function_exists('Kirki\Ecommerce\Framework\app')) {
   WP_CLI::warning('Kirki eCommerce is not active (or this build sets up differently), skipped.'); return;
@@ -781,7 +861,64 @@ try {
   $made = (new ProductSeeder($app()->make(MediaImporter::class), new PresetRepository($base)))->run($catalog, $merged);
   $app()->make(CouponSeeder::class)->run();
   WP_CLI::log(sprintf('Kirki eCommerce: %d of %d sample products created (ones already there are skipped), coupon WELCOME50 added (turned off).', (int) $made, count($catalog['products'])));
-} catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample data failed: ' . $e->getMessage()); }
+} catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample data failed: ' . $e->getMessage()); return; }
+
+// ---------- dummy orders ----------
+if (getenv('PICASSO_ORDERS') === '0') { return; }
+if (get_option('picasso_sample_orders_kirki')) { WP_CLI::log('Kirki eCommerce: sample orders are already there.'); return; }
+add_filter('pre_wp_mail', '__return_false');
+mt_srand(2026);
+try {
+  $skus = [];
+  foreach ($catalog['products'] as $p) { foreach ($p['variants'] ?? [] as $v) { if (!empty($v['sku'])) { $skus[] = $v['sku']; } } }
+  $variant_ids = [];
+  foreach (Variant::query()->where_in('sku', $skus)->get() as $v) { if (!isset($v->in_stock) || $v->in_stock) { $variant_ids[] = (int) $v->id; } }
+  if (!$variant_ids) { throw new RuntimeException('no sample products to order'); }
+  // Kirki state ids (resources/data/states.php)
+  $people = [
+    ['Emma', 'Johnson', '418 Oak Street', 'Austin', '1407', '78701'],
+    ['Liam', 'Carter', '55 Pine Avenue', 'Seattle', '1462', '98101'],
+    ['Olivia', 'Martinez', '1200 Sunset Boulevard', 'Los Angeles', '1416', '90026'],
+    ['Noah', 'Williams', '88 Lake Shore Drive', 'Chicago', '1425', '60611'],
+    ['Ava', 'Thompson', '310 Bay Street', 'Miami', '1436', '33131'],
+    ['Ethan', 'Brooks', '27 Beacon Street', 'Boston', '1433', '02108'],
+    ['Sophia', 'Nguyen', '640 Broadway', 'New York', '1452', '10012'],
+    ['Mason', 'Reed', '95 Market Street', 'San Francisco', '1416', '94105'],
+  ];
+  $shipping = $app()->make(ShippingService::class);
+  // [order_status, payment_status, fulfillment_status]
+  $plan = array_merge(array_fill(0, 5, ['completed', 'paid', 'delivered']), array_fill(0, 2, ['paid_shipped', 'paid', 'shipped']),
+                      array_fill(0, 2, ['paid_unfulfilled', 'paid', 'unfulfilled']), array_fill(0, 2, null),
+                      [['unpaid_cancelled', 'unpaid', 'cancelled']]);
+  shuffle($plan);
+  $made = 0;
+  foreach ($plan as $i => $status) {
+    [$first, $last, $street, $city, $state, $zip] = $people[$i % count($people)];
+    $method = $shipping->get_available_shipping_methods(['country' => 'US', 'state' => $state])[0]['id'] ?? null;
+    if (!$method) { WP_CLI::warning("  no US shipping method for $city, order skipped"); continue; }
+    $items = [];
+    for ($n = mt_rand(1, 3); $n > 0; $n--) { $items[] = ['variant_id' => $variant_ids[mt_rand(0, count($variant_ids) - 1)], 'quantity' => mt_rand(1, 2)]; }
+    $body = ['items' => $items, 'currency_code' => 'USD', 'shipping_method' => (string) $method, 'is_manual' => true,
+             'customer_first_name' => $first, 'customer_last_name' => $last, 'customer_email' => strtolower("$first.$last@example.com")];
+    foreach (['shipping', 'billing'] as $t) {
+      $body += ["{$t}_first_name" => $first, "{$t}_last_name" => $last, "{$t}_address_line1" => $street, "{$t}_city" => $city,
+                "{$t}_state" => $state, "{$t}_postal_code" => $zip, "{$t}_country" => 'US'];
+    }
+    $request = new WP_REST_Request('POST', '/kirki/ecommerce/v1/orders');
+    $request->set_body_params($body);
+    $response = rest_do_request($request);
+    $data = json_decode(wp_json_encode($response->get_data()), true);
+    if ($response->get_status() !== 201 || empty($data['data']['id'])) {
+      WP_CLI::warning('  sample order skipped: ' . ($data['message'] ?? ('HTTP ' . $response->get_status()))); continue;
+    }
+    $id = (int) $data['data']['id'];
+    if ($status) { OrderModel::where('id', $id)->update(['order_status' => $status[0], 'payment_status' => $status[1], 'fulfillment_status' => $status[2]]); }
+    try { OrderModel::where('id', $id)->update(['created_at' => gmdate('Y-m-d H:i:s', time() - mt_rand(1, 60) * DAY_IN_SECONDS)]); } catch (Throwable $e) {}
+    $made++;
+  }
+  update_option('picasso_sample_orders_kirki', $made);
+  WP_CLI::log(sprintf('Kirki eCommerce: %d sample orders (completed, shipped, paid, pending, cancelled).', $made));
+} catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce sample orders failed: ' . $e->getMessage()); }
 PHP
 }
 
@@ -790,15 +927,15 @@ shop_setup() {  # name -> US settings + sample products for the store plugins th
   active="$(dc "$name" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r')"
   echo "$active" | grep -qx 'woocommerce\|kirki-ecommerce' || return 0
   write_shop_scripts "$(site_dir "$name")"
-  local seed=1; [ "$NOSEED" = 1 ] && seed=0
+  local seed=1 orders=1; [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
   if echo "$active" | grep -qx woocommerce; then
     note "Setting up WooCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
-    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
+    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-woo.php --user="$ADMIN_USER" \
       || echo "!! WooCommerce setup had a problem (see above)"
   fi
   if echo "$active" | grep -qx kirki-ecommerce; then
     note "Setting up Kirki eCommerce for the US$([ $seed = 1 ] && echo ' with sample products')..."
-    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
+    dc "$name" run --rm -T -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" cli wp eval-file /zips/picasso-kirki.php --user="$ADMIN_USER" \
       || echo "!! Kirki eCommerce setup had a problem (see above)"
   fi
 }

@@ -117,7 +117,22 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
   pointed at `<sample-data>/kirki`, so products **and photos** come from the sample-data repo; adds the inactive
   `WELCOME50` coupon. These are Kirki internals (checked against its `dev` branch); if a build differs, the script warns
   and the site still works.
+- **Sample orders** (after products; skip with `--no-orders`, or `--no-seed` for products and orders):
+  - WooCommerce: 8 US customers (WP users, `name.surname@example.com`) and 24 orders over the last 60 days via
+    `wc_create_order()`: 12 completed, 5 processing, 2 on hold, 2 pending, 1 cancelled, 1 refunded, 1 failed. 1–3 in-stock
+    items each, $5 flat or free shipping over $100, cash on delivery or check. Emails are muted. Marked by option
+    `picasso_sample_orders`, so a re-run adds none.
+  - Kirki eCommerce: 12 manual orders through Kirki's own `POST /kirki/ecommerce/v1/orders` (as its `bin/concurrency-stress.php`
+    does), using the first US shipping method for each state (Kirki state ids, e.g. California `1416`). Statuses are then set on
+    the `Order` model: completed/delivered, paid and shipped, paid and unfulfilled, pending, cancelled; `created_at` is
+    back-dated. Marked by option `picasso_sample_orders_kirki`.
+  - Fixed random seed, so every new site gets the same orders.
 - Source: `SAMPLE_DATA` at the top of `picasso` (jsDelivr, `@main`). `--no-seed` keeps the US settings but skips products.
+- **Not pre-filled:**
+  - **SureCart** keeps products, orders and customers in its cloud platform (app.surecart.com), not in WordPress. A site needs
+    a SureCart account and API token, and anything imported would land in that real account. picasso leaves it alone.
+  - **FluentCart** stores data in WordPress, but its CSV import is an admin-screen flow and its REST `products/bulk-insert`
+    schema isn't documented beyond the title. Building it needs FluentCart's source or one live test site.
 - **Unverified on a live site yet**: run both once and check the product counts and photos.
 
 **Drupal (`dr`)**: starts Drupal 10 and opens its web installer. No plugins, no auto-login.

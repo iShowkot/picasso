@@ -489,7 +489,7 @@ def page_two(k):
         ("Login", "Sites open already logged in.   User: admin   Password: Admin#Test12345"),
         ("Product zips", "Leave them anywhere in Downloads. picasso uses the newest build."),
         ("Pro plugins", "Tutor LMS, Kirki and Growfund also install their Pro zip."),
-        ("Ready-made shops", "WooCommerce and Kirki eCommerce start with sample products, set up for the US."),
+        ("Ready-made shops", "WooCommerce and Kirki eCommerce start with US products and orders."),
         ("WordPress menu", "picasso asks which plugins you want. Type the numbers, press Enter."),
         ("After a restart", "Your sites are asleep. Use  wake  to bring them back."),
         ("One name, one site", "Two sites can't share a name, even if one is Joomla and one is WordPress."),
