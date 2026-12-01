@@ -24,7 +24,9 @@ picasso                  # list your sites and whether they're awake or asleep
    (or download the ZIP from GitHub, unzip, and run `bash install.sh`)
 3. Open a new Terminal tab and run `picasso help`.
 
-Every new site opens in your browser already logged in. Test login: `admin` / `Admin#Test12345`.
+Every new site opens in your browser already logged in, at its own address like **http://shop.picasso**
+(Mac only; the first time, macOS asks for your password once). `http://localhost:<port>` always works too.
+Test login: `admin` / `Admin#Test12345`.
 
 ## Product zips (automatic)
 Keep product zips anywhere in `~/Downloads` (subfolders are fine). picasso finds them by name and always

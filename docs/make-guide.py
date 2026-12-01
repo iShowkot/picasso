@@ -485,6 +485,7 @@ def page_two(k):
 
     y -= 7 * mm; heading(k, y, "Studio rules", TERRA); y -= 8.5 * mm
     for b, t in [
+        ("Site address", "Sites live at mysite.picasso. Your Mac asks for its password the first time."),
         ("Login", "Sites open already logged in.   User: admin   Password: Admin#Test12345"),
         ("Product zips", "Leave them anywhere in Downloads. picasso uses the newest build."),
         ("Pro plugins", "Tutor LMS, Kirki and Growfund also install their Pro zip."),

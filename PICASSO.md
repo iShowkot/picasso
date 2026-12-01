@@ -71,7 +71,17 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
 
 - Names: lowercase letters, digits and dashes. Names are unique across all kinds: a Joomla `shop` and a WordPress `shop`
   can't both exist. `rise` refuses an existing name and never overwrites.
-- Ports start at 8081. Sites bind to `127.0.0.1` only. URL: `http://localhost:<port>`.
+- Ports start at 8081. Sites bind to `127.0.0.1` only. `http://localhost:<port>` always works.
+- **Custom addresses (macOS):** new sites also get `http://<name>.picasso` (stored as `HOST=` in `.picasso`; `picasso roll`
+  shows it). The first `rise` writes `/etc/resolver/picasso` (`nameserver 127.0.0.1`, `port 53535`) with sudo, so a person
+  must type the Mac password once. A router project `picasso-router` in `~/.picasso/router` runs Caddy on `127.0.0.1:80`
+  (routes each host to `<name>-web` on the Docker network `picasso`) and CoreDNS on `127.0.0.1:53535` (answers every
+  `*.picasso` with 127.0.0.1). It restarts with Docker. Router config is rewritten on rise, burn and wake.
+  Falls back to `localhost:<port>` when: not macOS, `PICASSO_DOMAINS=0`, the password step fails, port 80 is busy
+  (e.g. the Local app), or the name doesn't resolve. Change the ending with `PICASSO_DOMAIN=ollyo`.
+  Sites created before v1.3.0 keep `localhost:<port>` (WordPress stores its address at install).
+  Browsers search for unknown endings typed by hand: type `http://shop.picasso` or `shop.picasso/`.
+  Remove: `picasso scorch`, `docker compose -p picasso-router down`, `sudo rm /etc/resolver/picasso`.
 - Login (Joomla and WordPress): `admin` / `Admin#Test12345`. Drupal installer database: `drupal` / `drupal` / `drupal`, host `db`.
 - Sites have no restart policy, so they are asleep after the computer or Docker restarts. Use `wake`.
 - Every PHP container gets 512 MB upload/post limits, 1024 MB memory and 600 s timeouts. Joomla's media manager
@@ -132,7 +142,7 @@ it shows a numbered menu with the file each item will use. It never asks about t
 2. **Install** with the curl line above. Don't hand-edit `~/.picasso`.
 3. **Create** with every choice on the command line plus `--no-ask`. The first run pulls images (several minutes).
    Success prints `🔥 '<name>' has risen → URL`.
-4. **Verify**: `curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>/` returns 200 or 30x. For Joomla, check
+4. **Verify**: `curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>/` (or `http://<name>.picasso/`) returns 200 or 30x. For Joomla, check
    Components > EasyStore > Products shows 12 products and System > Site Templates shows Helix Ultimate as default.
 5. **Shop page (Joomla, if asked)**: Menus > Main Menu > New > EasyStore > Products, publish, check the front end.
 6. **Burn only when asked.**

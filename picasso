@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.2.3"
+VERSION="1.3.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -33,6 +33,10 @@ picasso — local sites that rise and burn on command
   picasso roll                           roll call: list all sites (also shown after every command; bare `picasso` too)
   picasso live                           auto-refreshing list — keep it open in a spare Terminal tab
   picasso peek <name>                    open the site, already logged in (Joomla/WordPress)
+
+  Addresses: on a Mac every new site lives at http://<name>.picasso (the first time, macOS asks for your
+  password once to register .picasso). http://localhost:<port> always works as a backup.
+  Use plain localhost addresses instead:  export PICASSO_DOMAINS=0
 
   picasso update                         get the latest picasso + guide from GitHub
   picasso guide                          open the printable PDF command guide
@@ -261,6 +265,96 @@ wait_http() {  # url, seconds
   done
 }
 
+# ---------- custom addresses: http://<name>.picasso ----------
+# A small always-on "router" project (Caddy for web, CoreDNS for names) sends <name>.picasso to the right site.
+# macOS only: /etc/resolver/picasso (created once, needs the Mac password) points .picasso at that DNS.
+DOMAIN="${PICASSO_DOMAIN:-picasso}"; DNS_PORT=53535
+ROUTER="$PICASSO_HOME/router"
+rdc() { (cd "$ROUTER" && docker compose -p picasso-router "$@"); }
+
+site_url() {  # name -> base URL
+  local h; h="$(site_get "$1" HOST)"
+  if [ -n "$h" ]; then echo "http://$h"; else echo "http://localhost:$(site_get "$1" PORT)"; fi
+}
+
+# Extra compose lines that put a site's web container on the router's network (empty without a custom address)
+net_web() { [ -n "$(site_get "$1" HOST)" ] && printf '    networks:\n      default: {}\n      picasso: {aliases: ["%s-web"]}\n' "$1"; return 0; }
+net_top() { [ -n "$(site_get "$1" HOST)" ] && printf 'networks:\n  picasso: {external: true, name: picasso}\n'; return 0; }
+
+router_files() {
+  mkdir -p "$ROUTER/caddy"
+  cat > "$ROUTER/docker-compose.yml" <<EOF
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:80:80"]
+    volumes: ["./caddy:/etc/caddy:ro"]
+    networks: [picasso]
+  dns:
+    image: coredns/coredns:1.11.3
+    restart: unless-stopped
+    command: ["-conf", "/etc/coredns/Corefile"]
+    ports: ["127.0.0.1:$DNS_PORT:53/udp", "127.0.0.1:$DNS_PORT:53/tcp"]
+    volumes: ["./coredns:/etc/coredns:ro"]
+networks:
+  picasso:
+    name: picasso
+EOF
+  mkdir -p "$ROUTER/coredns"
+  cat > "$ROUTER/coredns/Corefile" <<EOF
+$DOMAIN:53 {
+    template IN A {
+        answer "{{ .Name }} 60 IN A 127.0.0.1"
+    }
+    template IN AAAA {
+        rcode NOERROR
+    }
+}
+EOF
+  local f="$ROUTER/caddy/Caddyfile.new" d n h
+  {
+    printf '{\n\tauto_https off\n}\n\n:80 {\n\trespond "No picasso site here. Run: picasso roll" 404\n}\n'
+    for d in "$SITES"/*/; do
+      [ -d "$d" ] || continue; n="$(basename "$d")"; h="$(site_get "$n" HOST)"; [ -n "$h" ] || continue
+      printf '\nhttp://%s {\n\treverse_proxy %s-web:80\n\thandle_errors {\n\t\trespond "%s is asleep or still starting. Run: picasso wake %s" 502\n\t}\n}\n' "$h" "$n" "$n" "$n"
+    done
+  } > "$f" && mv -f "$f" "$ROUTER/caddy/Caddyfile"
+}
+
+router_sync() {  # write config, make sure the router runs, reload it. Fails if port 80 is taken.
+  router_files
+  rdc up -d >/dev/null 2>&1 || return 1
+  rdc exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || rdc restart caddy >/dev/null 2>&1
+}
+
+dns_works() {  # does <x>.picasso resolve to this computer yet?
+  local i=0
+  while [ $i -lt 10 ]; do
+    dscacheutil -q host -a name "check.$DOMAIN" 2>/dev/null | grep -q '127.0.0.1' && return 0
+    i=$((i+1)); sleep 1
+  done
+  return 1
+}
+
+# Returns 0 when <name>.picasso addresses can be used; otherwise the site falls back to localhost:<port>.
+setup_domains() {
+  [ "${PICASSO_DOMAINS:-1}" = 1 ] && [ "$(uname)" = Darwin ] || return 1
+  if ! grep -qs "port $DNS_PORT" "/etc/resolver/$DOMAIN"; then
+    echo
+    echo "One-time setup: so sites open at http://<name>.$DOMAIN, picasso registers '.$DOMAIN' on this Mac."
+    echo "macOS will ask for your Mac password once. (Skip forever with: export PICASSO_DOMAINS=0)"
+    sudo mkdir -p /etc/resolver \
+      && printf 'nameserver 127.0.0.1\nport %s\n' "$DNS_PORT" | sudo tee "/etc/resolver/$DOMAIN" >/dev/null \
+      || { echo "!! Couldn't register .$DOMAIN — this site uses http://localhost:<port> instead."; return 1; }
+  fi
+  if ! router_sync; then
+    echo "!! Port 80 is in use by another app (the Local app or a web server?). Using http://localhost:<port> instead."
+    return 1
+  fi
+  dns_works || { echo "!! .$DOMAIN names don't resolve yet. Using http://localhost:<port> instead."; return 1; }
+}
+
 # ---------- rise ----------
 cmd_rise() {
   [ $# -ge 2 ] || die "Usage: picasso rise jm|wp|dr <name>"
@@ -294,8 +388,9 @@ cmd_rise() {
   ensure_docker
   local dir port; dir="$(site_dir "$name")"; port="$(next_port)"
   mkdir -p "$dir"
-  local token; token="$(new_token)"
-  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\n' "$type" "$port" "$token" > "$dir/.picasso"
+  local token host=""; token="$(new_token)"
+  setup_domains && host="$name.$DOMAIN"
+  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=%s\n' "$type" "$port" "$token" "$host" > "$dir/.picasso"
   [ -d "$zips" ] || echo "!! Folder not found: $zips — product zips can't be picked up"
   mkdir -p "$dir/zips"   # only the chosen builds are copied here; the container sees just this folder
   printf 'PORT=%s\nSITE_NAME=%s\nZIPS=%s\n' "$port" "$name" "$dir/zips" > "$dir/.env"
@@ -356,6 +451,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:\${PORT}:80"]
+$(net_web "$name")
     environment:
       JOOMLA_DB_HOST: db
       JOOMLA_DB_USER: joomla
@@ -373,9 +469,11 @@ services:
 volumes:
   dbdata:
   site:
+$(net_top "$name")
 EOF
   note "Pulling images and installing Joomla (first time takes a few minutes)..."
   dc "$name" up -d || return 1
+  [ -n "$(site_get "$name" HOST)" ] && router_sync
   wait_http "http://localhost:$port/administrator/" 360 || { echo "Joomla install timed out."; return 1; }
 
   local pfx
@@ -480,6 +578,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:\${PORT}:80"]
+$(net_web "$name")
     environment:
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wp
@@ -506,11 +605,13 @@ services:
 volumes:
   dbdata:
   wpdata:
+$(net_top "$name")
 EOF
   note "Pulling images and starting WordPress..."
   dc "$name" up -d || return 1
+  [ -n "$(site_get "$name" HOST)" ] && router_sync
   local i=0
-  until dc "$name" run --rm -T cli wp core install --url="http://localhost:$port" --title="$name" \
+  until dc "$name" run --rm -T cli wp core install --url="$(site_url "$name")" --title="$name" \
       --admin_user="$ADMIN_USER" --admin_password="$ADMIN_PASS" --admin_email="$ADMIN_MAIL" --skip-email >/dev/null 2>&1; do
     i=$((i+1)); [ $i -gt 40 ] && { echo "WordPress install timed out."; return 1; }
     sleep 3
@@ -547,6 +648,7 @@ services:
     image: drupal:10-apache
     depends_on: [db]
     ports: ["127.0.0.1:\${PORT}:80"]
+$(net_web "$name")
     volumes:
       - modules:/var/www/html/modules
       - profiles:/var/www/html/profiles
@@ -559,9 +661,11 @@ volumes:
   profiles:
   themes:
   sites:
+$(net_top "$name")
 EOF
   note "Pulling images and starting Drupal..."
   dc "$name" up -d || return 1
+  [ -n "$(site_get "$name" HOST)" ] && router_sync
   wait_http "http://localhost:$port/core/install.php" 180 || { echo "Drupal didn't come up."; return 1; }
   rose "$name"
 }
@@ -631,12 +735,12 @@ P
 }
 
 open_site() {  # name — opens the site (already logged in where supported)
-  local n="$1" port type tok url
-  port="$(site_get "$n" PORT)"; type="$(site_get "$n" TYPE)"; tok="$(site_get "$n" TOKEN)"
+  local n="$1" base type tok url
+  base="$(site_url "$n")"; type="$(site_get "$n" TYPE)"; tok="$(site_get "$n" TOKEN)"
   case "$type" in
-    joomla)    url="http://localhost:$port/administrator/?picasso_login=$tok" ;;
-    wordpress) url="http://localhost:$port/?picasso_login=$tok" ;;
-    drupal)    url="http://localhost:$port/core/install.php" ;;
+    joomla)    url="$base/administrator/?picasso_login=$tok" ;;
+    wordpress) url="$base/?picasso_login=$tok" ;;
+    drupal)    url="$base/core/install.php" ;;
   esac
   [ "$NOOPEN" = 1 ] && return 0
   open "$url" 2>/dev/null || xdg-open "$url" 2>/dev/null || echo "   Open: $url"
@@ -647,15 +751,16 @@ cmd_live() {  # refreshing roll call for a spare Terminal tab
 }
 
 rose() {  # success banner
-  local name="$1" port type; port="$(site_get "$name" PORT)"; type="$(site_get "$name" TYPE)"
+  local name="$1" base type; base="$(site_url "$name")"; type="$(site_get "$name" TYPE)"
   echo
-  echo "🔥 '$name' has risen  →  http://localhost:$port"
+  echo "🔥 '$name' has risen  →  $base"
   case "$type" in
-    joomla)    echo "   Admin: http://localhost:$port/administrator   ($ADMIN_USER / $ADMIN_PASS)" ;;
-    wordpress) echo "   Admin: http://localhost:$port/wp-admin   ($ADMIN_USER / $ADMIN_PASS)" ;;
+    joomla)    echo "   Admin: $base/administrator   ($ADMIN_USER / $ADMIN_PASS)" ;;
+    wordpress) echo "   Admin: $base/wp-admin   ($ADMIN_USER / $ADMIN_PASS)" ;;
     drupal)    echo "   Finish in the web installer. Choose MySQL/MariaDB → Advanced:"
                echo "   database: drupal   user: drupal   password: drupal   host: db" ;;
   esac
+  [ -n "$(site_get "$name" HOST)" ] && echo "   Typing it yourself? Add http:// or a slash ($(site_get "$name" HOST)/) so the browser doesn't search for it."
   echo "   Burn it:  picasso burn $name"
 }
 
@@ -670,7 +775,9 @@ cmd_burn() {
   fi
   ensure_docker
   dc "$name" --profile cli down -v --remove-orphans >/dev/null 2>&1
+  local had; had="$(site_get "$name" HOST)"
   rm -rf "$(site_dir "$name")"
+  [ -n "$had" ] && router_sync
   echo "🔥 '$name' burned."
   [ $yes = 1 ] || { echo; cmd_roll; }
 }
@@ -686,27 +793,31 @@ cmd_scorch() {
 
 # ---------- sleep / wake / roll / peek ----------
 cmd_sleep() { [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1"; ensure_docker; dc "$1" stop >/dev/null && echo "😴 '$1' is asleep."; echo; cmd_roll; }
-cmd_wake()  { [ $# -ge 1 ] || die "Usage: picasso wake <name>";  need_site "$1"; ensure_docker; dc "$1" start >/dev/null && echo "☀️  '$1' is awake → http://localhost:$(site_get "$1" PORT)"; open_site "$1"; echo; cmd_roll; }
+cmd_wake()  {
+  [ $# -ge 1 ] || die "Usage: picasso wake <name>"; need_site "$1"; ensure_docker
+  [ -n "$(site_get "$1" HOST)" ] && router_sync
+  dc "$1" start >/dev/null && echo "☀️  '$1' is awake → $(site_url "$1")"; open_site "$1"; echo; cmd_roll
+}
 
 cmd_roll() {
   local any=0 up=0
   docker info >/dev/null 2>&1 && up=1
-  printf '%-16s %-10s %-27s %s\n' NAME KIND URL STATE
+  printf '%-16s %-10s %-34s %s\n' NAME KIND URL STATE
   for d in "$SITES"/*/; do
     [ -d "$d" ] || continue; any=1
     local n; n="$(basename "$d")"; local state="asleep"
     if [ $up = 1 ]; then
       [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && state="awake"
     else state="(docker off)"; fi
-    printf '%-16s %-10s %-27s %s\n' "$n" "$(site_get "$n" TYPE)" "http://localhost:$(site_get "$n" PORT)" "$state"
+    printf '%-16s %-10s %-34s %s\n' "$n" "$(site_get "$n" TYPE)" "$(site_url "$n")" "$state"
   done
   [ $any = 1 ] || echo "(no sites yet — try: picasso rise wp blog)"
 }
 
 cmd_peek() {
   [ $# -ge 1 ] || die "Usage: picasso peek <name>"; need_site "$1"
-  local port type; port="$(site_get "$1" PORT)"; type="$(site_get "$1" TYPE)"
-  echo "http://localhost:$port"
+  local type; type="$(site_get "$1" TYPE)"
+  echo "$(site_url "$1")   (backup: http://localhost:$(site_get "$1" PORT))"
   case "$type" in
     joomla)    echo "admin: /administrator  ($ADMIN_USER / $ADMIN_PASS)" ;;
     wordpress) echo "admin: /wp-admin  ($ADMIN_USER / $ADMIN_PASS)" ;;
