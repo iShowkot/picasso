@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.7.0"
+VERSION="1.8.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -777,6 +777,18 @@ helix_urls() {
     END { for (i = 1; i <= np; i++) print p[i]; for (i = 1; i <= no; i++) print o[i] }'
 }
 
+# Docker reuses an image it already has, so "latest" would stay at whatever was first downloaded.
+# Pull before every rise; offline, fall back to the copy on this computer.
+fresh_images() {
+  local img
+  for img in "$@"; do
+    note "Checking for the newest $img"
+    docker pull -q "$img" || { docker image inspect "$img" >/dev/null 2>&1 \
+      && echo "!! Couldn't check for a newer $img (offline?), so this site uses the copy already on this computer." ; }
+  done
+  return 0
+}
+
 # Joomla unpacks a zip next to the zip itself, and /zips is mounted read-only,
 # so copy each zip into Joomla's writable tmp folder first.
 zip_install() {
@@ -805,7 +817,7 @@ services:
       interval: 5s
       retries: 30
   web:
-    image: joomla:5-php8.3-apache
+    image: joomla:apache   # always the newest Joomla (6.x today); refreshed on every rise
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:\${PORT}:80"]
@@ -830,6 +842,7 @@ volumes:
 $(net_top "$name")
 EOF
   ui_step "Downloading & starting Joomla (first time takes a few minutes)" 15
+  fresh_images joomla:apache mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
   ui_step "Installing Joomla" 25
@@ -973,6 +986,7 @@ volumes:
 $(net_top "$name")
 EOF
   ui_step "Downloading & starting WordPress (first time takes a few minutes)" 25
+  fresh_images wordpress:latest wordpress:cli mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
   ui_step "Installing WordPress" 12

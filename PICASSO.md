@@ -53,7 +53,7 @@ The installer copies everything to `~/.picasso` and adds `alias picasso=...` to 
 ## Commands
 
 ```
-picasso rise jm <name> [--bare] [--no-seed] [--no-helix] [--ext=a.zip,b.zip]   # Joomla 5 (also: joomla)
+picasso rise jm <name> [--bare] [--no-seed] [--no-helix] [--ext=a.zip,b.zip]   # newest Joomla, 6.x today (also: joomla)
 picasso rise wp <name> [--plugins=a,b,@preset] [--preset=p] [--theme=slug] [--no-ask]   # WordPress (also: wordpress)
 picasso roll                # list sites: name, kind, URL, awake/asleep (bare `picasso` too)
 picasso live                # auto-refreshing list for a spare terminal tab
@@ -106,7 +106,7 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
 ## What `rise` does
 
 **Joomla (`jm`)**, with no questions:
-1. Installs Joomla 5 (official image auto-install), then the newest SP Page Builder Free, SP Page Builder Pro,
+1. Installs the newest Joomla (official `joomla:apache` image, pulled fresh on every rise; 6.x today), then the newest SP Page Builder Free, SP Page Builder Pro,
    EasyStore Free and EasyStore Pro found in Downloads, Free before Pro.
 2. Installs Helix Ultimate (plugin + template). Local zips win; otherwise the newest normal `vX.Y.Z` release from
    GitHub (JoomShaper/helix-ultimate, skipping `j3`/`security` builds). Makes it the default site template.
@@ -192,6 +192,9 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
 6. **Burn only when asked.**
 
 ## Gotchas
+
+- Images: `joomla:apache`, `wordpress:latest`, `wordpress:cli`, `mariadb:11`. `fresh_images` runs `docker pull` before each rise,
+  because Docker otherwise keeps using the first copy of a tag it downloaded. Offline it warns and uses the local copy.
 
 - Joomla unpacks a zip into a folder next to the zip. `/zips` is read-only, so picasso copies each zip into Joomla's
   `tmp/` first (`zip_install`). Without that, the CLI fails with only "Unable to install extension".
