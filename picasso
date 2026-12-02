@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.8.0"
+VERSION="1.8.1"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -1004,7 +1004,7 @@ EOF
     ui_step "Installing theme $t" 3
     dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
   done
-  local label good pro
+  local label good pro stores=""
   for t in $(echo "$PLUGINS" | tr ',' ' '); do
     label="$(product_lines | grep "^$t|" | cut -d'|' -f2)"; [ -n "$label" ] || label="$t"
     ui_step "Installing $label" 4; good=1; pro=0
@@ -1015,8 +1015,9 @@ EOF
     done
     [ $pro = 1 ] && label="$label + Pro"
     [ $good = 1 ] && echo "PICASSO_RESULT plugin=$label"
+    case "$t" in woocommerce|kirki-ecommerce) [ $good = 1 ] && stores="$stores$t"$'\n' ;; esac
   done
-  shop_setup "$name"
+  [ -n "$stores" ] && shop_setup "$name" 0 "$stores"
   ui_step "Setting up auto-login" 2
   wordpress_autologin "$name" "$(site_get "$name" TOKEN)" || echo "!! auto-login helper failed: log in manually ($ADMIN_USER / $ADMIN_PASS)"
   return 0
@@ -1030,6 +1031,10 @@ write_shop_scripts() {  # dir -> PHP scripts the WP-CLI container runs from /zip
 <?php
 // picasso: WooCommerce set up for the US, plus sample products. Run: wp eval-file picasso-woo.php --user=admin
 if (!class_exists('WooCommerce')) { WP_CLI::warning('WooCommerce is not active, skipped.'); return; }
+global $wpdb;  // activation from WP-CLI can leave WooCommerce's tables uncreated until a page load; create them now
+if (class_exists('WC_Install') && !$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->prefix . 'woocommerce_attribute_taxonomies'))) {
+  WC_Install::install(); WP_CLI::log('WooCommerce: database tables created.');
+}
 $base = getenv('PICASSO_SAMPLE_DATA');
 $part = getenv('PICASSO_PART') ?: 'all';  // settings | products | orders | all
 $run = function ($p) use ($part) { return $part === 'all' || $part === $p; };
@@ -1193,19 +1198,25 @@ if (!class_exists(StoreSetupService::class) || !function_exists('Kirki\Ecommerce
   WP_CLI::warning('Kirki eCommerce is not active (or this build sets up differently), skipped.'); return;
 }
 $app = 'Kirki\Ecommerce\Framework\app';
+// Kirki creates its tables in a version-update routine (config/version-updates.php -> migrator()->run()),
+// which doesn't run when WP-CLI activates the plugin. Run it here; it skips migrations that already ran.
+if (function_exists('Kirki\Ecommerce\Framework\migrator')) {
+  try { call_user_func('Kirki\Ecommerce\Framework\migrator')->run(); }
+  catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce: could not create its database tables: ' . $e->getMessage()); return; }
+}
 $part = getenv('PICASSO_PART') ?: 'all';  // settings | products | orders | all
 $run = function ($p) use ($part) { return $part === 'all' || $part === $p; };
 if ($run('settings')) {
 try {
   if (!Onboarding::is_completed()) {
     $dto = (new ReflectionClass(StoreSetupDTO::class))->newInstanceWithoutConstructor();
-    $dto->store_name = get_bloginfo('name'); $dto->industry = 'other'; $dto->country = 'US';
+    $dto->store_name = ucwords(str_replace(['-', '_'], ' ', get_bloginfo('name'))) . ' Store'; $dto->industry = 'other'; $dto->country = 'US';
     $dto->store_address = ['address_line_1' => '1 Market Street', 'city' => 'San Francisco', 'postal_code' => '94105'];
     $dto->currency = 'USD'; $dto->is_tax_enabled = false; $dto->is_tax_inclusive_price = false; $dto->store_tax_id = null;
     $app()->make(StoreSetupService::class)->setup($dto);
     Onboarding::mark_completed();
   }
-  WP_CLI::log('Kirki eCommerce: US store (USD), store pages and US presets.');
+  WP_CLI::log('Kirki eCommerce: US store "' . ucwords(str_replace(['-', '_'], ' ', get_bloginfo('name'))) . ' Store" (USD), store pages and US presets.');
 } catch (Throwable $e) { WP_CLI::warning('Kirki eCommerce store setup failed: ' . $e->getMessage()); return; }
 }
 
@@ -1309,7 +1320,7 @@ shop_part() {  # name script part -> runs one part of a store script in the WP-C
     cli wp eval-file "/zips/$2" --user="$ADMIN_USER"
 }
 
-shop_active() { dc "$1" run --rm -T cli wp plugin list --status=active --field=name 2>/dev/null | tr -d '\r'; }
+shop_active() { dc "$1" run --rm -T cli wp plugin list --status=active --field=name | tr -d '\r'; }
 
 shop_setup() {  # name [loud] [active] -> US settings + sample products/orders for the store plugins that are active
   local name="$1" loud="${2:-0}" active="${3:-}" ok=0 seed=1 orders=1

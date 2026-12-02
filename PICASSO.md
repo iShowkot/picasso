@@ -128,7 +128,11 @@ script with `wp eval-file /zips/picasso-*.php --user=admin` (scripts are written
   check enabled. Then imports `woocommerce/products-imperial.csv` from the sample-data repo with WooCommerce's own
   `WC_Product_CSV_Importer` (column names mapped by its controller's `auto_map_columns`; needs `class-wp-importer.php`).
   Skipped if SKU `ESD-TEE` already exists.
-- **Kirki eCommerce** (`picasso-kirki.php`): runs Kirki's own `StoreSetupService::setup()` with country US, currency USD,
+- **Tables first.** Activating from WP-CLI skips table creation for both stores: WooCommerce's tables are created with
+  `WC_Install::install()` if missing, and Kirki's with `Kirki\Ecommerce\Framework\migrator()->run()` (what its
+  `config/version-updates.php` runs; Kirki's activation hook returns early under WP-CLI).
+- During `rise`, the shop steps run for the store plugins that just installed successfully (not a second `wp plugin list`).
+- **Kirki eCommerce** (`picasso-kirki.php`): runs Kirki's own `StoreSetupService::setup()` with store name "<Site> Store", country US, currency USD,
   tax off, industry `other` (same as the wizard's Create Store), then `ProductSeeder::run()` with a `PresetRepository`
   pointed at `<sample-data>/kirki`, so products **and photos** come from the sample-data repo; adds the inactive
   `WELCOME50` coupon. These are Kirki internals (checked against its `dev` branch); if a build differs, the script warns
