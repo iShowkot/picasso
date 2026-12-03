@@ -34,6 +34,7 @@ Run `picasso ui` once, or open **Picasso** from Launchpad afterwards. You get yo
 **Open, Admin (already logged in), Sleep/Wake and Burn**, a **+ New site** button (name, Joomla or WordPress,
 optional plugins), live progress while a site builds, and a small **Health** page that fixes Docker or address
 problems and updates picasso. Closing the window never stops a build.
+Designers: open `ui/index.html` in any browser for a demo with sample data (see PICASSO.md, "Changing the UI").
 The first time, picasso builds the little window on your own Mac (a few seconds, needs Apple's Command Line Tools,
 which macOS offers to install if they're missing). If that isn't possible it uses a Chrome app window or your browser instead.
 

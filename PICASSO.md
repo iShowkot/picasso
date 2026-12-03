@@ -108,7 +108,13 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
 - The one-time `.picasso` address setup uses the macOS password dialog (`osascript ... with administrator privileges`), or the user skips it
   (`~/.picasso/ui-no-domains`, which makes runs use `PICASSO_DOMAINS=0`).
 - After `picasso update` finishes with a new version the server re-execs itself on the same port and token and the page reloads.
-- Changing the UI: edit `ui/`, keep it standard-library only, and test with a stand-in `picasso` (see how `PICASSO_BIN` and `PICASSO_HOME` are read in `picasso-ui.py`).
+- Changing the UI (`ui/index.html` is one self-contained file, no build step):
+  1. **Design with sample data:** open `ui/index.html` straight from disk (double-click). Without a server it runs in demo mode with fake sites and a
+     simulated build. Jump to a state with `?demo=` `empty`, `gate`, `banner`, `building`, `done`, `fail` or `sick`.
+  2. **Try it with real data:** run `python3 ui/picasso-ui.py` from the clone (it serves the clone's `index.html`, re-read on every reload) and open the printed address
+     from `~/.picasso/ui.json`, or just run `picasso ui` after copying the file to `~/.picasso/ui/`.
+  3. **Deploy:** bump `VERSION` in `picasso`, push to `main`; teammates get it with `picasso update` (open windows reload by themselves).
+  Keep the server standard-library only. To test server changes, use a stand-in `picasso` (`PICASSO_BIN`, `PICASSO_HOME` are read in `picasso-ui.py`).
 
 ## Output (terminal UI)
 - In a real terminal every working command (rise, stock, burn, scorch, sleep, wake, update) draws **one progress bar**

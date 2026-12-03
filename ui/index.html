@@ -279,6 +279,75 @@ function copyText(text){
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).catch(fallback);}else{fallback();}
 }
 
+
+/* ---------- demo mode: open this file straight from disk (no server) to design with sample data ---------- */
+var DEMO = TOKEN === "__TOK" + "EN__";
+var mockT0 = 0;
+var M = {docker:"running", mac:true, healthOk:true, tool:null, rise:null, domains:{needed:false},
+  sites:[{name:"blog",type:"joomla",url:"http://blog.picasso",friendly:true,awake:true,busy:null,error:null},
+         {name:"kirki-shop",type:"wordpress",url:"http://kirki-shop.picasso",friendly:true,awake:true,busy:null,error:null},
+         {name:"docs",type:"joomla",url:"http://docs.picasso",friendly:true,awake:false,busy:null,error:null}]};
+(function(){
+  if(!DEMO)return;
+  var q=location.search.replace("?","");
+  if(q.indexOf("demo=empty")>=0)M.sites=[];
+  if(q.indexOf("demo=gate")>=0)M.docker="off";
+  if(q.indexOf("demo=banner")>=0)M.domains.needed=true;
+  if(q.indexOf("demo=fail")>=0)M.failNext=true;
+  if(q.indexOf("demo=sick")>=0)M.healthOk=false;
+  if(q.indexOf("demo=done")>=0){M.rise={id:"d",kind:"rise",name:"blog",status:"ok",pct:100,a:0,b:0,label:"Ready",elapsed:134,error:"",warnings:["Plugin 'x' could not be activated."],result:{products:["12"],orders:["24"]},options:{type:"jm"},note:""};}
+  if(q.indexOf("demo=building")>=0){mockT0=Date.now();M.rise={id:"b",kind:"rise",name:"blog",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{type:"jm"},note:""};}
+})();
+var MSTEPS=[[0,"Checking Docker"],[8,"Setting up the address"],[20,"Starting the database"],[35,"Installing Joomla"],[55,"Installing SP Page Builder Pro"],[75,"Importing sample products"],[92,"Opening the site"]];
+function mockTick(){
+  var r=M.rise;
+  if(r&&r.status==="running"){
+    var el=(Date.now()-mockT0)/1000, pct=Math.min(100,Math.round(el/14*100));
+    r.elapsed=Math.round(el); r.pct=Math.min(pct,99);
+    var s=MSTEPS[0]; MSTEPS.forEach(function(x){if(r.pct>=x[0])s=x;}); r.label=s[1]; r.a=s[1].indexOf("Importing")===0?Math.round(r.pct*1.1):0; r.b=r.a?148:0;
+    if(pct>=100){
+      if(M.failNext){M.failNext=false;r.status="fail";r.error="The database was slow to answer.";r.warnings=[];}
+      else{r.status="ok";r.pct=100;r.label="Ready";r.warnings=["Plugin 'x' could not be activated."];r.result={products:["12"],orders:["24"]};}
+    }
+  }
+  if(M.tool&&M.tool.status==="running"){var e=(Date.now()-M.tool.t0)/1000;M.tool.pct=Math.min(99,Math.round(e/3*100));M.tool.label=e<1.5?"Checking Docker":"Making sites restart by themselves";if(e>=3){M.tool.status="ok";M.tool.pct=100;M.tool.note="You already have the newest picasso";M.healthOk=true;}}
+}
+function mockApi(path,body){
+  mockTick();
+  var done=function(o){o._ok=o._ok!==false;return new Promise(function(res){setTimeout(function(){res(o);},120);});};
+  var name=body&&body.name;
+  function site(n){return M.sites.filter(function(s){return s.name===n;})[0];}
+  function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
+  switch(path.split("?")[0]){
+    case "/api/state":
+      return done({version:"demo",docker:M.docker,mac:M.mac,sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+    case "/api/products":
+      return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
+    case "/api/health":
+      return done({version:"demo",fix:M.healthOk?null:"fix",checks:[{id:"docker",label:"Docker",ok:true,detail:"Running"},{id:"router",label:"Address router",ok:M.healthOk,detail:M.healthOk?"Running":"Stopped, so .picasso addresses show an error"},{id:"sites",label:"Sites",ok:true,detail:"2 awake, 1 asleep"}]});
+    case "/api/rise":
+      if(M.sites.some(function(s){return s.name===name;}))return done({_ok:false,error:"A site called '"+name+"' already exists."});
+      mockT0=Date.now();M.rise={id:"r"+mockT0,kind:"rise",name:name,status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{type:body.type},note:""};
+      M.pendingSite={name:name,type:body.type==="jm"?"joomla":"wordpress"};return done({ok:true});
+    case "/api/dismiss":
+      if(M.rise&&M.rise.status==="ok"&&M.pendingSite){M.sites.push({name:M.pendingSite.name,type:M.pendingSite.type,url:"http://"+M.pendingSite.name+".picasso",friendly:true,awake:true,busy:null,error:null});M.pendingSite=null;}
+      M.rise=null;M.tool=null;return done({ok:true});
+    case "/api/burn-leftover": case "/api/stop": M.rise=null;M.pendingSite=null;return done({ok:true});
+    case "/api/sleep": work(name,"sleeping",function(s){s.awake=false;});return done({ok:true});
+    case "/api/wake": work(name,"waking",function(s){s.awake=true;});return done({ok:true});
+    case "/api/burn": work(name,"burning",function(s){M.sites.splice(M.sites.indexOf(s),1);});return done({ok:true});
+    case "/api/open": toast("(demo) would open "+name);return done({ok:true});
+    case "/api/docker/start": setTimeout(function(){M.docker="running";},2000);return done({ok:true});
+    case "/api/fix": case "/api/update": M.tool={id:"t"+Date.now(),kind:path.indexOf("fix")>0?"fix":"update",name:"x",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now()};return done({ok:true});
+    case "/api/domains/setup": M.domains.needed=false;return done({ok:true,message:"Done"});
+    case "/api/domains/skip": M.domains.needed=false;return done({ok:true});
+    case "/api/report": return done({text:"=== demo report\ndocker: running\nrouter: running"});
+    case "/api/log": return done({text:"=== demo log\n== Installing Joomla\n!! The database was slow to answer"});
+  }
+  return done({_ok:false,error:"demo: not handled"});
+}
+if(DEMO){api=mockApi;document.title="Picasso (demo)";}
+
 /* ---------- state ---------- */
 var S=null, ui={view:"home",confirm:null,newOpts:null,health:null,report:null,showLog:null,skipBusy:false,domainMsg:""}, sig="", lastVersion=null, fails=0, products=null, timer=null;
 
@@ -295,7 +364,7 @@ function schedule(){
   timer=setTimeout(poll,active?1000:3500);
 }
 function refreshSoon(){clearTimeout(timer);timer=setTimeout(poll,250);}
-setInterval(function(){fetch("/ping?beat=1").catch(function(){});},8000);
+if(!DEMO)setInterval(function(){fetch("/ping?beat=1").catch(function(){});},8000);
 
 /* ---------- routing ---------- */
 function currentView(){
@@ -307,7 +376,7 @@ function currentView(){
 var shown="";
 function render(){
   var v=currentView(), main=$("main");
-  $("ver").textContent=S?"picasso "+S.version:"";
+  $("ver").textContent=S?(DEMO?"demo mode":"picasso "+S.version):"";
   var key=v+"|"+viewSig(v);
   if(v!==shown){shown=v;main.scrollTop=0;sig="";}
   if(key===sig&&v!=="rise"&&v!=="health")return;
