@@ -62,6 +62,7 @@ picasso sleep <name>        # stop containers, keep everything
 picasso wake <name>         # start again and open the site
 picasso burn <name>         # delete containers, database and files (asks: type the name; `-y` skips)
 picasso scorch              # burn ALL sites (asks: type SCORCH)
+picasso doctor                     # check the .picasso address chain; report in ~/.picasso/logs/doctor.log
 picasso stock <name> [--no-orders]  # WordPress: US store setup + sample products and orders, on an existing site
 picasso preset [name] [a,b] # list / show / save a plugin list, used as @name
 picasso guide | update | version | help

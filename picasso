@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.8.1"
+VERSION="1.8.2"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -241,6 +241,7 @@ picasso — local sites that rise and burn on command
   picasso update                         get the latest picasso + guide from GitHub
   picasso guide                          open the printable PDF command guide
   picasso version                        show which picasso you have
+  picasso doctor                         check why a site's address won't open (saves a report)
   picasso stock <name> [--no-orders]     fill a WordPress shop: US setup + sample products and orders
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
@@ -1589,6 +1590,38 @@ cmd_guide() {
   open "$f" 2>/dev/null || xdg-open "$f" 2>/dev/null || echo "Guide saved at: $f"
 }
 
+# ---------- doctor: check the .picasso address chain and save a report ----------
+cmd_doctor() {
+  mkdir -p "$PICASSO_HOME/logs"
+  local out="$PICASSO_HOME/logs/doctor.log"
+  {
+    echo "=== picasso $VERSION doctor · $(date) · $(uname -sr)"
+    echo "PICASSO_DOMAINS=${PICASSO_DOMAINS:-1} DOMAIN=$DOMAIN DNS_PORT=$DNS_PORT"
+    echo "--- /etc/resolver/$DOMAIN"; cat "/etc/resolver/$DOMAIN" 2>&1
+    echo "--- docker"; docker info >/dev/null 2>&1 && echo "running" || echo "NOT running"
+    echo "--- router containers"; docker ps -a --filter "label=com.docker.compose.project=picasso-router" --format '{{.Names}} | {{.Status}} | {{.Ports}}' 2>&1
+    echo "--- network picasso"; docker network inspect picasso --format '{{range .Containers}}{{.Name}} {{end}}' 2>&1
+    echo "--- port 80 listeners"; lsof -nP -iTCP:80 -sTCP:LISTEN 2>&1 | head -5
+    echo "--- Caddyfile"; cat "$ROUTER/caddy/Caddyfile" 2>&1
+    echo "--- Corefile"; cat "$ROUTER/coredns/Corefile" 2>&1
+    echo "--- router logs (last 15)"; rdc logs --tail 15 2>&1
+    local d n h
+    for d in "$SITES"/*/; do
+      [ -d "$d" ] || continue; n="$(basename "$d")"; h="$(site_get "$n" HOST)"
+      echo "--- site $n · $(site_get "$n" TYPE) · port $(site_get "$n" PORT) · HOST=${h:-none}"
+      echo "web networks: $(docker inspect "picasso-$n-web-1" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}({{join $v.Aliases ","}}) {{end}}' 2>&1)"
+      echo "localhost: HTTP $(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://localhost:$(site_get "$n" PORT)/" 2>&1)"
+      if [ -n "$h" ]; then
+        echo "resolve: $(dscacheutil -q host -a name "$h" 2>&1 | tr '\n' ' ')"
+        echo "via router (Host header): HTTP $(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "Host: $h" http://127.0.0.1/ 2>&1)"
+        echo "via name: HTTP $(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://$h/" 2>&1)"
+      fi
+    done
+  } > "$out" 2>&1
+  cat "$out"
+  echo; echo "  Saved: $(echo "$out" | sed "s|^$HOME|~|")"
+}
+
 # ---------- dispatch ----------
 mkdir -p "$SITES"
 PLAIN="${PICASSO_PLAIN:-0}"; ARGS=()
@@ -1608,6 +1641,7 @@ case "$cmd" in
   peek)    cmd_peek "$@" ;;
   preset)  cmd_preset "$@" ;;
   stock)   cmd_stock "$@" ;;
+  doctor)  cmd_doctor ;;
   install) cmd_install ;;
   guide)   cmd_guide ;;
   version|--version|-v) echo "picasso $VERSION" ;;
