@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.8.3"
+VERSION="1.9.0"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -14,7 +14,7 @@ ADMIN_PASS="Admin#Test12345"
 ADMIN_MAIL="admin@example.com"
 START_PORT=8081
 PRESETS="$PICASSO_HOME/presets"
-PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; NOOPEN=0
+PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; NOOPEN="${PICASSO_NOOPEN:-0}"
 
 die()  {
   local inui="${UI:-0}"
@@ -95,6 +95,15 @@ ui_renderer() {
   done
 }
 
+ui_statuswriter() {  # PICASSO_STATUS=<file>: the window reads "percent|a|b|label" from here
+  trap 'exit 0' TERM
+  while :; do
+    ui_read
+    printf '%s|%s|%s|%s\n' "$(ui_pct)" "$R_A" "$R_B" "$R_LABEL" > "$PICASSO_STATUS.tmp" && mv -f "$PICASSO_STATUS.tmp" "$PICASSO_STATUS"
+    sleep 0.4
+  done
+}
+
 ui_write_state() { printf '%s|%s|%s|%s|%s\n' "$UI_LABEL" "$UI_DONE" "$UI_W" "$UI_STEP_T0" "$UI_FROM" > "$UI_STATE.tmp" && mv -f "$UI_STATE.tmp" "$UI_STATE"; }
 
 ui_begin() {  # title total_weight log_name
@@ -114,6 +123,8 @@ ui_begin() {  # title total_weight log_name
   if [ $UI_FANCY = 1 ]; then
     printf '\n\n\033[2A\033[?25l' >&3
     ui_write_state; ui_renderer & UI_PID=$!
+  elif [ -n "${PICASSO_STATUS:-}" ]; then
+    ui_write_state; ui_statuswriter & UI_PID=$!
   fi
 }
 
@@ -145,7 +156,8 @@ ui_pause() {  # hand the terminal back (for a password prompt or another program
 ui_resume() {
   [ "$UI" = 1 ] || return 0
   exec >>"$UI_LOG" 2>&1
-  if [ $UI_FANCY = 1 ]; then printf '\n\n\033[2A\033[?25l' >&3; ui_renderer & UI_PID=$!; fi
+  if [ $UI_FANCY = 1 ]; then printf '\n\n\033[2A\033[?25l' >&3; ui_renderer & UI_PID=$!
+  elif [ -n "${PICASSO_STATUS:-}" ]; then ui_statuswriter & UI_PID=$!; fi
 }
 
 ui_end() {  # ok|fail [words] -> final bar, gives the terminal back
@@ -241,6 +253,8 @@ picasso — local sites that rise and burn on command
   picasso update                         get the latest picasso + guide from GitHub
   picasso guide                          open the printable PDF command guide
   picasso version                        show which picasso you have
+  picasso ui                             open the picasso window: everything here with buttons, no typing
+  picasso fix                            get Docker, the address router and auto-restart healthy again
   picasso doctor                         check why a site's address won't open (saves a report)
   picasso stock <name> [--no-orders]     fill a WordPress shop: US setup + sample products and orders
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
@@ -1564,6 +1578,128 @@ cmd_update() {
   exit 0
 }
 
+# ---------- products: what the plugin list offers, and where each build comes from (the window uses this) ----------
+cmd_products() {
+  local key label stems pro
+  while IFS='|' read -r key label stems pro; do
+    [ -n "$key" ] || continue
+    [ "$pro" = pro ] && label="$label + Pro"
+    printf '%s|%s|%s\n' "$key" "$label" "$(product_where "$key")"
+  done <<LIST
+$(product_lines)
+LIST
+}
+
+# ---------- fix: get the address chain healthy again (Docker, router, sites' restart policy) ----------
+cmd_fix() {
+  local n d
+  ui_begin "Fixing picasso" 8 fix
+  ui_step "Checking Docker" 3; ensure_docker
+  ui_step "Starting the address router" 3
+  for d in "$SITES"/*/; do
+    [ -d "$d" ] || continue; n="$(basename "$d")"
+    [ -n "$(site_get "$n" HOST)" ] && { router_sync || echo "!! Port 80 is in use by another app, so .$DOMAIN addresses can't work. localhost:<port> still does."; break; }
+  done
+  ui_step "Making sites restart by themselves" 2
+  for d in "$SITES"/*/; do
+    [ -d "$d" ] || continue; n="$(basename "$d")"
+    [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && site_autostart "$n"
+  done
+  ui_end ok
+  echo "  ✓ Checked. Sleeping sites stay asleep; wake one with: picasso wake <name>"
+}
+
+# ---------- ui: the small window ----------
+UI_DIR="$PICASSO_HOME/ui"
+UI_APP="$HOME/Applications/Picasso.app"
+
+ui_python() {  # prints a working python3 (3.7 or newer), or returns 1
+  local py; py="$(command -v python3)" || return 1
+  "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)' >/dev/null 2>&1 || return 1
+  echo "$py"
+}
+
+ui_server_alive() {  # -> 0 and sets UI_URL when the window's server is running
+  local f="$PICASSO_HOME/ui.json" port token pid
+  [ -f "$f" ] || return 1
+  port="$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$f")"; token="$(sed -n 's/.*"token": *"\([0-9a-f]*\)".*/\1/p' "$f")"; pid="$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$f")"
+  [ -n "$port" ] && [ -n "$token" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+  [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/ping")" = 200 ] || return 1
+  UI_URL="http://127.0.0.1:$port/?t=$token"
+}
+
+ui_server_start() {
+  ui_server_alive && return 0
+  [ -f "$UI_DIR/picasso-ui.py" ] || die "The window files are missing. Run: picasso update"
+  local py; py="$(ui_python)" || {
+    echo "  picasso's window needs Apple's Command Line Tools (free, one time, about 5 minutes)."
+    echo "  A Mac dialog is opening: click Install, wait for it to finish, then run: picasso ui"
+    xcode-select --install >/dev/null 2>&1
+    exit 1
+  }
+  mkdir -p "$PICASSO_HOME/logs"; rm -f "$PICASSO_HOME/ui.json"
+  PICASSO_HOME="$PICASSO_HOME" nohup "$py" "$UI_DIR/picasso-ui.py" >> "$PICASSO_HOME/logs/ui-server.log" 2>&1 &
+  local i=0
+  until ui_server_alive; do
+    i=$((i + 1)); [ $i -gt 40 ] && die "The window's server didn't start. See ~/.picasso/logs/ui-server.log"
+    sleep 0.25
+  done
+}
+
+ui_window_build() {  # compile the tiny window on this Mac (Command Line Tools include swiftc). Quiet; returns 1 if it can't.
+  [ "$(uname)" = Darwin ] || return 1
+  command -v swiftc >/dev/null 2>&1 || return 1
+  local src="$UI_DIR/Picasso.swift" stamp="$UI_APP/Contents/Resources/.built" want
+  [ -f "$src" ] || return 1
+  want="$(shasum "$src" 2>/dev/null | cut -d' ' -f1)-$(sw_vers -productVersion 2>/dev/null)"
+  [ -x "$UI_APP/Contents/MacOS/Picasso" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] && return 0
+  echo "  Building the picasso window (first time only, a few seconds)..."
+  mkdir -p "$PICASSO_HOME/logs"
+  local tmp; tmp="$(mktemp -d)"
+  mkdir -p "$tmp/Picasso.app/Contents/MacOS" "$tmp/Picasso.app/Contents/Resources"
+  swiftc -O -o "$tmp/Picasso.app/Contents/MacOS/Picasso" "$src" >"$PICASSO_HOME/logs/ui-build.log" 2>&1 || { rm -rf "$tmp"; return 1; }
+  cat > "$tmp/Picasso.app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Picasso</string>
+<key>CFBundleDisplayName</key><string>Picasso</string>
+<key>CFBundleIdentifier</key><string>com.ollyo.picasso</string>
+<key>CFBundleExecutable</key><string>Picasso</string>
+<key>CFBundleIconFile</key><string>Picasso</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>
+PLIST
+  # the icon is drawn by the app itself and packed with iconutil; having no icon is fine if a step fails
+  if "$tmp/Picasso.app/Contents/MacOS/Picasso" --icon "$tmp/Picasso.iconset" >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+    iconutil -c icns "$tmp/Picasso.iconset" -o "$tmp/Picasso.app/Contents/Resources/Picasso.icns" >/dev/null 2>&1 || true
+  fi
+  printf '%s' "$want" > "$tmp/Picasso.app/Contents/Resources/.built"
+  mkdir -p "$HOME/Applications"; rm -rf "$UI_APP"; mv "$tmp/Picasso.app" "$UI_APP"; rm -rf "$tmp"
+  touch "$UI_APP" 2>/dev/null; return 0
+}
+
+cmd_ui() {
+  local nowin=0 a
+  for a in "$@"; do case "$a" in --no-window) nowin=1 ;; --stop) ui_stop; return ;; esac; done
+  ui_server_start
+  [ $nowin = 1 ] && return 0
+  if [ "$(uname)" = Darwin ]; then
+    if ui_window_build; then open "$UI_APP" && { echo "  ✓ picasso is open. Next time: Launchpad → Picasso."; return 0; }; fi
+    if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args "--app=$UI_URL" && { echo "  ✓ picasso is open."; return 0; }; fi
+  fi
+  open "$UI_URL" 2>/dev/null || xdg-open "$UI_URL" 2>/dev/null || echo "  Open this address: $UI_URL"
+}
+
+ui_stop() {
+  local pid; pid="$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$PICASSO_HOME/ui.json" 2>/dev/null)"
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -f "$PICASSO_HOME/ui.json"; echo "  picasso's window server stopped."
+}
+
 # ---------- preset ----------
 cmd_preset() {
   mkdir -p "$PRESETS"
@@ -1585,6 +1721,10 @@ cmd_install() {
   mkdir -p "$SITES"
   old_v="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"; cp "$src/picasso" "$PICASSO_HOME/picasso.new" && chmod +x "$PICASSO_HOME/picasso.new" && mv -f "$PICASSO_HOME/picasso.new" "$PICASSO_HOME/picasso"
   [ -f "$src/seed.sql" ] && cp "$src/seed.sql" "$PICASSO_HOME/seed.sql"
+  if [ -d "$src/ui" ]; then
+    mkdir -p "$PICASSO_HOME/ui"
+    local f; for f in "$src"/ui/*; do [ -f "$f" ] && cp "$f" "$PICASSO_HOME/ui/"; done
+  fi
   [ -f "$src/docs/picasso-command-guide.pdf" ] && cp "$src/docs/picasso-command-guide.pdf" "$PICASSO_HOME/guide.pdf"
   local rc
   for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
@@ -1656,6 +1796,9 @@ case "$cmd" in
   preset)  cmd_preset "$@" ;;
   stock)   cmd_stock "$@" ;;
   doctor)  cmd_doctor ;;
+  fix)     cmd_fix ;;
+  products) cmd_products ;;
+  ui|window) cmd_ui "$@" ;;
   install) cmd_install ;;
   guide)   cmd_guide ;;
   version|--version|-v) echo "picasso $VERSION" ;;

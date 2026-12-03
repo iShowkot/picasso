@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picasso</title>
+<style>
+:root{
+  --ink:#15171c; --ink2:#434958; --mute:#667085; --faint:#9aa1b2;
+  --glass:rgba(255,255,255,.55); --glass2:rgba(255,255,255,.78);
+  --edge:rgba(255,255,255,.9);
+  --lime1:#f3ff93; --lime2:#c2f33c; --lime3:#9fe21a; --limeInk:#18240a;
+  --green:#2aa866; --amber:#c98512; --red:#d9473f;
+  --shadow:0 1px 0 rgba(255,255,255,.95) inset, 0 0 0 1px rgba(255,255,255,.45), 0 22px 44px -22px rgba(58,68,112,.34), 0 0 46px rgba(255,208,160,.16);
+  --font: ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font);color:var(--ink);background:#f2f3f7;overflow:hidden;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+input,textarea{user-select:text;-webkit-user-select:text}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid rgba(21,23,28,.55);outline-offset:3px;border-radius:14px}
+
+/* ---------- background ---------- */
+.bg{position:fixed;inset:0;overflow:hidden;z-index:0;background:linear-gradient(160deg,#f6f3fb 0%,#f1f5fb 48%,#f7f3ee 100%)}
+.bg i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.78;animation:drift 38s ease-in-out infinite alternate}
+.bg i:nth-child(1){width:46vmax;height:46vmax;left:-12vmax;top:-16vmax;background:#d9d2ff}
+.bg i:nth-child(2){width:40vmax;height:40vmax;right:-14vmax;top:-10vmax;background:#ffd9c4;animation-delay:-9s}
+.bg i:nth-child(3){width:44vmax;height:44vmax;left:-10vmax;bottom:-24vmax;background:#cdf4e0;animation-delay:-17s}
+.bg i:nth-child(4){width:38vmax;height:38vmax;right:-8vmax;bottom:-20vmax;background:#cfe5ff;animation-delay:-25s}
+@keyframes drift{to{transform:translate(4vmax,3vmax) scale(1.08)}}
+
+/* ---------- layout ---------- */
+#app{position:relative;z-index:1;height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:26px 36px 8px}
+body.app header{padding-top:42px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.01em}
+.brand b{width:22px;height:22px;border-radius:50%;background:conic-gradient(from 210deg,#ffb48a,#ff8fc0,#8fb4ff,#8fe0b4,#ffb48a);box-shadow:0 0 0 3px rgba(255,255,255,.8),0 4px 14px rgba(150,120,255,.35)}
+.ver{font-size:12.5px;color:var(--mute)}
+main{flex:1;overflow:auto;padding:12px 36px 130px;scroll-behavior:smooth}
+main::-webkit-scrollbar{width:0}
+.view{animation:enter .42s cubic-bezier(.2,.8,.2,1) both}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(1.6);backdrop-filter:blur(26px) saturate(1.6);border:1px solid var(--edge);border-radius:28px;box-shadow:var(--shadow)}
+
+/* ---------- buttons ---------- */
+.cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:54px;padding:0 28px;border-radius:999px;font-weight:700;font-size:16px;color:var(--limeInk);
+  background:linear-gradient(135deg,var(--lime1),var(--lime2) 55%,var(--lime3));
+  box-shadow:0 0 0 1px rgba(255,255,255,.75) inset,0 10px 26px -8px rgba(150,220,20,.75),0 2px 6px rgba(70,110,0,.22);
+  transition:transform .18s ease,box-shadow .18s ease,filter .18s}
+.cta:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 0 0 1px rgba(255,255,255,.85) inset,0 14px 34px -8px rgba(150,220,20,.95),0 2px 6px rgba(70,110,0,.22)}
+.cta:active:not(:disabled){transform:scale(.98)}
+.cta:disabled{filter:grayscale(.85) opacity(.55);box-shadow:none}
+.cta svg{width:20px;height:20px}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;padding:0 20px;border-radius:999px;font-weight:600;font-size:14.5px;
+  background:var(--glass2);border:1px solid var(--edge);box-shadow:0 1px 0 #fff inset,0 6px 16px -8px rgba(58,68,112,.35);transition:transform .15s,box-shadow .15s,background .15s}
+.pill:hover:not(:disabled){transform:translateY(-1px);background:#fff;box-shadow:0 1px 0 #fff inset,0 10px 22px -8px rgba(58,68,112,.42)}
+.pill:active:not(:disabled){transform:scale(.98)}
+.pill:disabled{opacity:.45;box-shadow:none}
+.pill.ink{background:linear-gradient(180deg,#2a2d36,#15171c);color:#fff;border-color:#15171c;box-shadow:0 8px 20px -8px rgba(21,23,28,.7)}
+.pill.ink:hover:not(:disabled){background:linear-gradient(180deg,#343845,#1c1f27)}
+.pill.danger{color:#fff;background:linear-gradient(180deg,#e6615a,#d0403a);border-color:#d0403a}
+.pill.danger:hover:not(:disabled){background:linear-gradient(180deg,#ee6c65,#d94a43);color:#fff}
+.pill.small{height:36px;padding:0 15px;font-size:13.5px}
+.pill svg{width:17px;height:17px}
+.icon{width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.6);border:1px solid var(--edge);color:var(--ink2);transition:transform .15s,background .15s,color .15s}
+.icon:hover:not(:disabled){background:#fff;transform:translateY(-1px);color:var(--ink)}
+.icon:disabled{opacity:.4}
+.icon svg{width:19px;height:19px}
+.icon.hot:hover:not(:disabled){color:var(--red)}
+.link{color:var(--mute);font-size:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(102,112,133,.4)}
+.link:hover{color:var(--ink)}
+
+/* ---------- dock ---------- */
+.dock{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:5;display:flex;gap:10px;align-items:center;padding:9px;border-radius:999px;
+  background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(28px) saturate(1.7);border:1px solid var(--edge);box-shadow:var(--shadow);animation:enter .5s .1s both}
+.dock .icon{width:54px;height:54px}
+.dock.hide{display:none}
+.dot-alert{position:absolute;top:11px;right:12px;width:10px;height:10px;border-radius:50%;background:#f0a22b;box-shadow:0 0 0 2px #fff}
+
+/* ---------- home ---------- */
+.title-row{display:flex;align-items:baseline;gap:12px;margin:10px 0 22px}
+h1{font-size:34px;letter-spacing:-.02em;font-weight:750}
+.count{font-size:14px;color:var(--mute);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
+.card{padding:20px 20px 18px;display:flex;flex-direction:column;gap:18px;position:relative;overflow:hidden;transition:transform .2s,box-shadow .2s,opacity .3s}
+.card:hover{transform:translateY(-2px)}
+.card.asleep{opacity:.82}
+.card-top{display:flex;gap:14px;align-items:center}
+.badge{flex:none;width:50px;height:50px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.55) inset,0 10px 20px -10px rgba(0,0,0,.45)}
+.badge.joomla{background:linear-gradient(145deg,#ffb26b,#f0713a)}
+.badge.wordpress{background:linear-gradient(145deg,#7fb2ff,#4a6cf0)}
+.titles{min-width:0;flex:1}
+.name{font-size:20px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.addr{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--mute);margin-top:2px}
+.addr button.a{color:inherit;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline;text-decoration-color:rgba(102,112,133,.35);text-underline-offset:3px}
+.addr button.a:hover:not(:disabled){color:var(--ink)}
+.addr button.c{width:22px;height:22px;border-radius:7px;color:var(--faint);display:inline-flex;align-items:center;justify-content:center}
+.addr button.c:hover{color:var(--ink);background:rgba(255,255,255,.7)}
+.addr button.c svg{width:14px;height:14px}
+.status{flex:none;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:#c8ccd6}
+.dot.on{background:var(--green);box-shadow:0 0 0 4px rgba(42,168,102,.18)}
+.actions{display:flex;align-items:center;gap:8px}
+.actions .sp{flex:1}
+.confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14.5px}
+.confirm span{flex:1;min-width:150px;font-weight:600}
+.busyline{display:flex;align-items:center;gap:10px;font-size:14.5px;font-weight:600;color:var(--ink2);height:42px}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(21,23,28,.15);border-top-color:var(--ink);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.card.busy::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);transform:translateX(-100%);animation:shimmer 1.8s infinite;pointer-events:none}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.err{font-size:13.5px;color:#9a5a00;background:rgba(255,196,92,.22);border-radius:12px;padding:8px 12px}
+
+.banner{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px;margin-bottom:22px;border-radius:22px}
+.banner p{flex:1;min-width:240px;font-size:14.5px;line-height:1.45;color:var(--ink2)}
+.banner p b{color:var(--ink)}
+
+.empty{max-width:440px;margin:6vh auto 0;text-align:center;padding:42px 34px}
+.blob{width:120px;height:120px;margin:0 auto 22px;border-radius:46% 54% 58% 42%/48% 44% 56% 52%;background:radial-gradient(circle at 32% 28%,#fff,#e6ddff 38%,#ffd9c7 70%,#cfe5ff);box-shadow:0 20px 40px -16px rgba(120,100,200,.45),0 0 0 8px rgba(255,255,255,.4);animation:morph 9s ease-in-out infinite alternate}
+@keyframes morph{50%{border-radius:56% 44% 42% 58%/52% 56% 44% 48%;transform:rotate(8deg)}100%{border-radius:44% 56% 52% 48%/58% 42% 58% 42%}}
+.empty h2{font-size:25px;letter-spacing:-.01em;margin-bottom:8px}
+.empty p{color:var(--mute);font-size:15px;line-height:1.5;margin-bottom:26px}
+
+/* ---------- panels ---------- */
+.panel{max-width:600px;margin:0 auto;padding:30px 30px 28px}
+.back{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14.5px;color:var(--mute);margin:0 0 14px -4px;padding:6px 8px;border-radius:12px}
+.back:hover{color:var(--ink)}
+.back svg{width:16px;height:16px}
+.panel h1{font-size:30px;margin-bottom:22px}
+label.f{display:block;font-size:13px;font-weight:700;color:var(--mute);letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.input{width:100%;height:58px;border-radius:20px;border:1px solid rgba(255,255,255,.95);background:rgba(255,255,255,.75);padding:0 20px;font:inherit;font-size:20px;font-weight:600;color:var(--ink);box-shadow:0 1px 0 #fff inset,0 8px 20px -14px rgba(58,68,112,.5);outline:none;transition:box-shadow .2s}
+.input:focus{box-shadow:0 0 0 4px rgba(21,23,28,.12),0 8px 20px -14px rgba(58,68,112,.5)}
+.input::placeholder{color:#b3b8c6;font-weight:500}
+.hint{min-height:22px;margin:9px 4px 20px;font-size:14px;color:var(--mute)}
+.hint.bad{color:var(--red)}
+.hint b{color:var(--ink);font-weight:650}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:20px}
+.kind{position:relative;text-align:left;padding:18px;border-radius:22px;background:rgba(255,255,255,.5);border:1.5px solid rgba(255,255,255,.9);transition:all .2s;display:flex;flex-direction:column;gap:10px}
+.kind:hover{background:rgba(255,255,255,.8)}
+.kind .badge{width:42px;height:42px;font-size:19px;border-radius:14px}
+.kind strong{font-size:18px;display:block}
+.kind small{font-size:13.5px;line-height:1.4;color:var(--mute)}
+.kind[aria-pressed=true]{background:#fff;border-color:var(--ink);box-shadow:0 0 0 5px rgba(21,23,28,.07),0 16px 30px -16px rgba(58,68,112,.5)}
+.kind .tick{position:absolute;right:14px;top:14px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;display:none;align-items:center;justify-content:center}
+.kind[aria-pressed=true] .tick{display:flex}
+.kind .tick svg{width:13px;height:13px}
+.disc{display:flex;align-items:center;gap:8px;width:100%;padding:12px 6px;font-weight:650;font-size:15px;color:var(--ink2);border-top:1px solid rgba(255,255,255,.8)}
+.disc svg{width:16px;height:16px;transition:transform .25s}
+.disc[aria-expanded=true] svg{transform:rotate(90deg)}
+.disc small{margin-left:auto;font-weight:500;color:var(--mute);font-size:13.5px}
+.more{display:none;padding:6px 2px 4px}
+.more.open{display:block;animation:enter .3s both}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 14px}
+.chip{padding:7px 13px;border-radius:999px;background:rgba(255,255,255,.75);border:1px solid var(--edge);font-size:13.5px;font-weight:600;color:var(--ink2)}
+.rows{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.85);text-align:left;width:100%;transition:background .15s}
+.row:hover{background:rgba(255,255,255,.9)}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-size:15px;font-weight:650}
+.row .t small{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t small.warn{color:#a86800}
+.box{flex:none;width:24px;height:24px;border-radius:8px;border:2px solid #c2c7d3;background:#fff;display:flex;align-items:center;justify-content:center;color:transparent;transition:all .15s}
+.box svg{width:14px;height:14px}
+[aria-checked=true] .box{background:var(--ink);border-color:var(--ink);color:#fff}
+.sw{flex:none;width:46px;height:28px;border-radius:999px;background:#cfd3de;position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .2s}
+[aria-checked=true] .sw{background:var(--ink)}
+[aria-checked=true] .sw::after{transform:translateX(18px)}
+.foot{display:flex;justify-content:flex-end;align-items:center;gap:14px;margin:12px -30px -28px;padding:26px 30px 24px;position:sticky;bottom:0;z-index:2;border-radius:0 0 28px 28px;background:linear-gradient(to bottom,rgba(250,250,253,0),rgba(250,250,253,.92) 45%)}
+.skel{height:56px;border-radius:16px;background:linear-gradient(100deg,rgba(255,255,255,.4) 30%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.4) 70%);background-size:200% 100%;animation:sk 1.4s infinite}
+@keyframes sk{to{background-position:-200% 0}}
+
+/* ---------- progress / done ---------- */
+.stage{max-width:560px;margin:5vh auto 0;padding:44px 40px 36px;text-align:center;position:relative;
+  box-shadow:var(--shadow),0 0 0 7px rgba(255,255,255,.28),0 0 64px rgba(255,200,140,.4)}
+.stage.calm{box-shadow:var(--shadow),0 0 0 7px rgba(255,255,255,.28),0 0 64px rgba(190,240,80,.38)}
+.stage.warn{box-shadow:var(--shadow),0 0 0 7px rgba(255,255,255,.28),0 0 64px rgba(255,170,110,.4)}
+.orb{width:92px;height:92px;margin:0 auto 22px;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff,#fde7ff 30%,#ffd2b8 60%,#bcd8ff);box-shadow:0 18px 36px -14px rgba(130,100,220,.55),0 0 0 8px rgba(255,255,255,.4);animation:breathe 3.2s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.07);box-shadow:0 22px 44px -14px rgba(130,100,220,.6),0 0 0 14px rgba(255,255,255,.3)}}
+.stage h2{font-size:27px;letter-spacing:-.015em;margin-bottom:4px}
+.stage .sub{color:var(--mute);font-size:15px;margin-bottom:26px}
+.bar{height:16px;border-radius:999px;background:rgba(255,255,255,.7);box-shadow:inset 0 2px 5px rgba(58,68,112,.18),0 0 0 1px rgba(255,255,255,.9);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#e6ff7d,#b7ee2c 60%,#8fd91a);box-shadow:0 0 18px rgba(170,235,40,.8);transition:width .7s cubic-bezier(.3,.7,.2,1)}
+.pct{font-size:44px;font-weight:760;letter-spacing:-.03em;margin:18px 0 2px;font-variant-numeric:tabular-nums}
+.step{min-height:44px;font-size:15.5px;color:var(--ink2);line-height:1.45;padding:0 8px}
+.step small{color:var(--mute);display:block;font-size:13.5px;margin-top:2px}
+.note{margin:22px auto 0;font-size:13.5px;color:var(--mute);line-height:1.5;max-width:380px}
+.check{width:92px;height:92px;margin:0 auto 22px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--limeInk);background:linear-gradient(135deg,var(--lime1),var(--lime2) 55%,var(--lime3));box-shadow:0 0 0 8px rgba(255,255,255,.5),0 18px 40px -12px rgba(150,220,20,.8);animation:pop .6s cubic-bezier(.2,1.4,.3,1) both}
+.check svg{width:44px;height:44px}
+.check.bad{background:linear-gradient(135deg,#ffd7b0,#ffb27a);box-shadow:0 0 0 8px rgba(255,255,255,.5),0 18px 40px -12px rgba(255,150,80,.7);color:#6b2d00}
+@keyframes pop{from{transform:scale(.5);opacity:0}}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+.btns .pill{height:50px;padding:0 26px;font-size:15.5px}
+.look{margin:22px 0 0;padding:14px 16px;border-radius:18px;background:rgba(255,196,92,.2);text-align:left;font-size:14px;line-height:1.5;color:#7a4b00}
+.look b{display:block;margin-bottom:4px}
+.look ul{padding-left:18px}
+.log{margin:16px 0 0;padding:14px;border-radius:16px;background:rgba(21,23,28,.86);color:#d9dde8;text-align:left;font:12px/1.5 ui-monospace,Menlo,monospace;max-height:210px;overflow:auto;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+.sure{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:22px;font-size:14.5px;font-weight:600}
+
+/* ---------- health ---------- */
+.checks{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.chk{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.85)}
+.chk .ok{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(42,168,102,.16);color:var(--green)}
+.chk .ok.no{background:rgba(240,162,43,.2);color:var(--amber)}
+.chk .ok svg{width:14px;height:14px}
+.chk b{font-size:15px;font-weight:650}
+.chk small{display:block;font-size:13px;color:var(--mute)}
+.hsec{border-top:1px solid rgba(255,255,255,.85);margin-top:8px;padding-top:18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hsec .t{flex:1;min-width:200px}
+.hsec .t b{display:block;font-size:15.5px}
+.hsec .t small{color:var(--mute);font-size:13.5px}
+.mini{height:10px;border-radius:999px;background:rgba(255,255,255,.7);overflow:hidden;margin:10px 0 4px;width:100%}
+.mini i{display:block;height:100%;width:0;background:linear-gradient(90deg,#e6ff7d,#9fe21a);border-radius:999px;transition:width .6s}
+
+/* ---------- gate / toast ---------- */
+.gate{max-width:480px;margin:7vh auto 0;padding:42px 36px;text-align:center}
+.gate h2{font-size:26px;margin-bottom:8px;letter-spacing:-.01em}
+.gate p{color:var(--mute);font-size:15px;line-height:1.55;margin-bottom:26px}
+.toast{position:fixed;left:50%;bottom:104px;transform:translate(-50%,16px);padding:11px 20px;border-radius:999px;background:rgba(21,23,28,.9);color:#fff;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:all .3s;z-index:20;max-width:80vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.lost{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:rgba(242,243,247,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.lost.show{display:flex}
+.lost .glass{padding:34px;text-align:center;max-width:380px}
+.lost p{color:var(--mute);margin-top:8px;line-height:1.5}
+
+@media (max-width:640px){header,main{padding-left:18px;padding-right:18px}.kinds{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div id="app">
+  <header><div class="brand"><b></b>picasso</div><div class="ver" id="ver"></div></header>
+  <main id="main"></main>
+</div>
+<nav class="dock" id="dock" aria-label="Picasso actions"></nav>
+<div class="toast" id="toast" role="status"></div>
+<div class="lost" id="lost"><div class="glass"><h2>Picasso went quiet</h2><p>This window lost its connection. Close it and open Picasso again, or run <b>picasso ui</b> in Terminal.</p></div></div>
+
+<script>
+"use strict";
+var TOKEN = "__TOKEN__";
+if (/PicassoApp/.test(navigator.userAgent)) document.body.classList.add("app");
+
+/* ---------- icons ---------- */
+var I = {
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+  sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>',
+  flame:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 3-2 4.5-3.5 6.5C7 11.5 6.5 13 7 15a5.5 5.5 0 0 0 10.4 1.5c.9-2.4-.1-4.6-1.4-6-.3 1.200-1 2-2 2.200C14 10 13.500 5.500 12 3z"/></svg>',
+  key:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3M14 9l2 2"/></svg>',
+  out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
+  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.500-6 4 12 2.500-6H21"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  tick:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>',
+  warn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 6v8M12 18v.01"/></svg>'
+};
+
+/* ---------- helpers ---------- */
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function $(id){return document.getElementById(id);}
+function mmss(s){s=Math.max(0,Math.round(s));return s>=60?Math.floor(s/60)+"m "+("0"+(s%60)).slice(-2)+"s":s+"s";}
+function kindName(t){return t==="joomla"||t==="jm"?"Joomla":"WordPress";}
+function badge(t){return '<div class="badge '+(t==="joomla"||t==="jm"?"joomla":"wordpress")+'" aria-hidden="true">'+(t==="joomla"||t==="jm"?"J":"W")+'</div>';}
+var toastTimer=null;
+function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show");},2800);}
+function api(path,body){
+  var opt={headers:{"X-Token":TOKEN,"Content-Type":"application/json"}};
+  if(body!==undefined){opt.method="POST";opt.body=JSON.stringify(body);}
+  return fetch(path,opt).then(function(r){return r.json().then(function(j){j._ok=r.ok;return j;});});
+}
+function copyText(text){
+  function fallback(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(t);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).catch(fallback);}else{fallback();}
+}
+
+/* ---------- state ---------- */
+var S=null, ui={view:"home",confirm:null,newOpts:null,health:null,report:null,showLog:null,skipBusy:false,domainMsg:""}, sig="", lastVersion=null, fails=0, products=null, timer=null;
+
+function poll(){
+  api("/api/state").then(function(s){
+    fails=0;$("lost").classList.remove("show");
+    if(lastVersion&&s.version&&s.version!==lastVersion&&s.version!=="?"){location.reload();return;}
+    lastVersion=s.version;S=s;if(s.docker==="running")ui.gateWait=false;render();
+  }).catch(function(){fails++;if(fails>=4)$("lost").classList.add("show");}).then(schedule);
+}
+function schedule(){
+  clearTimeout(timer);
+  var active=S&&(S.rise&&S.rise.status==="running"||S.tool&&S.tool.status==="running"||S.sites.some(function(x){return x.busy;})||S.docker!=="running"&&S.docker!=="missing");
+  timer=setTimeout(poll,active?1000:3500);
+}
+function refreshSoon(){clearTimeout(timer);timer=setTimeout(poll,250);}
+setInterval(function(){fetch("/ping?beat=1").catch(function(){});},8000);
+
+/* ---------- routing ---------- */
+function currentView(){
+  if(!S)return "boot";
+  if(S.docker!=="running")return "gate";
+  if(S.rise)return "rise";
+  return ui.view;
+}
+var shown="";
+function render(){
+  var v=currentView(), main=$("main");
+  $("ver").textContent=S?"picasso "+S.version:"";
+  var key=v+"|"+viewSig(v);
+  if(v!==shown){shown=v;main.scrollTop=0;sig="";}
+  if(key===sig&&v!=="rise"&&v!=="health")return;
+  if(v==="rise"){riseView(main);}
+  else if(v==="home"&&key!==sig){sig=key;main.innerHTML='<div class="view">'+homeHTML()+'</div>';}
+  else if(v==="gate"){gateView(main,key);}
+  else if(v==="new"){if(sig!==key){sig=key;newView(main);}}
+  else if(v==="health"){healthView(main);}
+  dockView(v);
+}
+function viewSig(v){
+  if(v==="home")return JSON.stringify([S.sites,ui.confirm,S.domains,ui.skipBusy,ui.domainMsg]);
+  if(v==="gate")return S.docker+ui.gateWait;
+  return "";
+}
+function dockView(v){
+  var d=$("dock");
+  if(v!=="home"){d.classList.add("hide");return;}
+  d.classList.remove("hide");
+  var bad=ui.healthHint;
+  var html='<button class="cta" data-act="new">'+I.plus+'New site</button><button class="icon" data-act="health" aria-label="Health and updates" title="Health and updates" style="width:54px;height:54px;position:relative">'+I.heart+(bad?'<i class="dot-alert"></i>':'')+'</button>';
+  if(d.dataset.h!==html){d.innerHTML=html;d.dataset.h=html;}
+}
+
+/* ---------- home ---------- */
+function homeHTML(){
+  var n=S.sites.length, h="";
+  if(S.domains.needed){
+    h+='<div class="glass banner"><p><b>Nicer addresses?</b> Sites can open at <b>blog.picasso</b> instead of localhost:8081. Your Mac asks for its password once to allow it.'+(ui.domainMsg?'<br><span style="color:#a86800">'+esc(ui.domainMsg)+'</span>':'')+'</p>'+
+       '<button class="pill ink small" data-act="domains-setup"'+(ui.skipBusy?' disabled':'')+'>Set it up</button><button class="link" data-act="domains-skip">Not now</button></div>';
+  }
+  if(!n){
+    return h+'<div class="glass empty"><div class="blob"></div><h2>No sites yet</h2><p>Make a throwaway Joomla or WordPress site in a few clicks. It lives on this Mac and goes away when you burn it.</p><button class="cta" data-act="new">'+I.plus+'Create your first site</button></div>';
+  }
+  h+='<div class="title-row"><h1>Your sites</h1><span class="count">'+n+(n===1?" site":" sites")+'</span></div><div class="grid">';
+  S.sites.forEach(function(s){h+=cardHTML(s);});
+  return h+'</div>';
+}
+function cardHTML(s){
+  var asleep=s.awake===false, busy=s.busy, conf=ui.confirm===s.name, disabled=busy||asleep;
+  var busyText={sleeping:"Going to sleep…",waking:"Waking up…",burning:"Burning…",building:"Still being built…"}[busy];
+  var addr=s.url.replace(/^http:\/\//,"");
+  var top='<div class="card-top">'+badge(s.type)+'<div class="titles"><div class="name">'+esc(s.name)+'</div><div class="addr"><button class="a" data-act="open" data-name="'+esc(s.name)+'"'+(disabled?' disabled':'')+' title="Open site">'+esc(addr)+'</button><button class="c" data-act="copy" data-url="'+esc(s.url)+'" aria-label="Copy address" title="Copy address">'+I.copy+'</button></div></div>'+
+    '<div class="status"><i class="dot'+(s.awake?' on':'')+'"></i>'+(s.awake===null?"Unknown":asleep?"Asleep":"Awake")+'</div></div>';
+  var body;
+  if(busy){body='<div class="busyline"><i class="spin"></i>'+busyText+'</div>';}
+  else if(conf){body='<div class="confirm"><span>Burn <b>'+esc(s.name)+'</b> for good?</span><button class="pill small" data-act="burn-no">Keep it</button><button class="pill small danger" data-act="burn-yes" data-name="'+esc(s.name)+'">Burn</button></div>';}
+  else{
+    body='<div class="actions">'+
+      (asleep?'<button class="pill ink" data-act="wake" data-name="'+esc(s.name)+'">'+I.sun+'Wake up</button>':
+       '<button class="pill ink" data-act="open" data-name="'+esc(s.name)+'">'+I.out+'Open</button><button class="pill" data-act="admin" data-name="'+esc(s.name)+'"'+(disabled?' disabled':'')+'>'+I.key+'Admin</button>')+
+      '<span class="sp"></span>'+
+      (asleep?'':'<button class="icon" data-act="sleep" data-name="'+esc(s.name)+'" aria-label="Put '+esc(s.name)+' to sleep" title="Sleep">'+I.moon+'</button>')+
+      '<button class="icon hot" data-act="burn" data-name="'+esc(s.name)+'" aria-label="Burn '+esc(s.name)+'" title="Burn">'+I.flame+'</button></div>';
+  }
+  return '<div class="glass card'+(asleep?' asleep':'')+(busy?' busy':'')+'">'+top+(s.error?'<div class="err">'+esc(s.error)+'</div>':'')+body+'</div>';
+}
+
+/* ---------- gate (Docker) ---------- */
+ui.gateWait=false;
+function gateView(main,key){
+  if(sig===key)return; sig=key;
+  if(S.docker==="missing"){
+    main.innerHTML='<div class="view glass gate"><div class="blob"></div><h2>Docker isn’t installed</h2><p>Picasso uses Docker Desktop to run sites. It’s free. Install it, open it once, then come back here.</p><button class="cta" data-act="docker-get">Get Docker Desktop</button></div>';
+    return;
+  }
+  main.innerHTML='<div class="view glass gate"><div class="blob"></div><h2>'+(ui.gateWait?"Starting Docker…":"Docker isn’t running")+'</h2><p>'+(ui.gateWait?"This can take a minute. Picasso will carry on by itself.":"Picasso needs Docker to make and run sites. One click wakes it up.")+'</p>'+(ui.gateWait?'<div class="busyline" style="justify-content:center"><i class="spin"></i></div>':'<button class="cta" data-act="docker-start">Start Docker</button>')+'</div>';
+}
+
+/* ---------- new site ---------- */
+function newView(main){
+  var o=ui.newOpts;
+  main.innerHTML='<div class="view glass panel"><button class="back" data-act="home">'+I.back+'Sites</button><h1>New site</h1>'+
+    '<label class="f" for="nm">Name</label><input class="input" id="nm" type="text" maxlength="30" placeholder="blog" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(o.name)+'"><div class="hint" id="hint"></div>'+
+    '<label class="f">Kind</label><div class="kinds">'+
+      kindBtn("jm","Joomla","Page builder, shop and sample products, ready to go.")+kindBtn("wp","WordPress","A clean site. Pick any plugins you like.")+'</div>'+
+    '<button class="disc" id="disc" data-act="more" aria-expanded="'+o.open+'">'+I.chev+'Customize<small id="discsum"></small></button><div class="more'+(o.open?' open':'')+'" id="more"></div>'+
+    '<div class="foot"><button class="cta" id="go" data-act="create" disabled>'+I.plus+'Create site</button></div></div>';
+  fillMore();validateName();
+  var nm=$("nm");nm.addEventListener("input",onName);nm.addEventListener("keydown",function(e){if(e.key==="Enter"&&!$("go").disabled)createSite();});
+  setTimeout(function(){nm.focus();},60);
+}
+function kindBtn(k,t,d){return '<button class="kind" data-act="kind" data-k="'+k+'" aria-pressed="'+(ui.newOpts.type===k)+'">'+badge(k)+'<span class="tick">'+I.tick+'</span><div><strong>'+t+'</strong><small>'+d+'</small></div></button>';}
+function onName(e){
+  var raw=e.target.value, v=raw.toLowerCase().replace(/[\s_]+/g,"-").replace(/[^a-z0-9-]/g,"").replace(/-{2,}/g,"-").replace(/^-+/,"");
+  if(v!==raw){e.target.value=v;ui.newOpts.fixed=true;}
+  ui.newOpts.name=v;validateName();
+}
+function validateName(){
+  var o=ui.newOpts, hint=$("hint"), go=$("go"), n=o.name, exists=S.sites.some(function(s){return s.name===n;});
+  hint.className="hint";
+  if(!n){hint.innerHTML=o.fixed?"Lowercase letters, numbers and dashes. Spaces turn into dashes.":"Lowercase letters, numbers and dashes.";go.disabled=true;return;}
+  if(exists){hint.className="hint bad";hint.textContent="You already have a site called “"+n+"”.";go.disabled=true;return;}
+  hint.innerHTML="Opens at <b>"+(S.mac?esc(n)+".picasso":"localhost")+"</b>";go.disabled=false;
+}
+function fillMore(){
+  var o=ui.newOpts, el=$("more"), sum=$("discsum"), h="";
+  if(o.type==="jm"){
+    h+='<div class="chips"><span class="chip">SP Page Builder Pro</span><span class="chip">EasyStore Pro</span><span class="chip">Helix Ultimate</span></div><div class="rows">'+
+      toggleRow("bare","Plain Joomla","Skip the extras above",o.bare,"switch")+
+      (o.bare?"":toggleRow("shop","Sample shop","12 products so the store isn’t empty",o.shop,"switch"))+'</div>';
+    sum.textContent=o.bare?"Plain Joomla":"Everything included";
+  }else{
+    if(!products){h+='<div class="rows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';loadProducts();}
+    else{
+      h+='<div class="rows">';
+      products.forEach(function(p){
+        var on=o.plugins.indexOf(p.key)>=0;
+        h+='<button class="row" role="checkbox" aria-checked="'+on+'" data-act="plugin" data-k="'+esc(p.key)+'"><span class="box">'+I.tick+'</span><span class="t"><b>'+esc(p.label)+'</b><small'+(p.missing?' class="warn"':'')+'>'+esc(p.missing?p.where.replace("NOT FOUND","not found in Downloads"):p.where)+'</small></span></button>';
+      });
+      h+='</div>';
+      if(hasShop(o))h+='<div class="rows">'+toggleRow("shop","Sample shop","US store with sample products and orders",o.shop,"switch")+'</div>';
+    }
+    sum.textContent=o.plugins.length?o.plugins.length+" plugin"+(o.plugins.length===1?"":"s"):"No plugins";
+  }
+  el.innerHTML=h;
+}
+function hasShop(o){return o.plugins.indexOf("woocommerce")>=0||o.plugins.indexOf("kirki-ecommerce")>=0;}
+function toggleRow(k,t,d,on,kind){return '<button class="row" role="checkbox" aria-checked="'+on+'" data-act="toggle" data-k="'+k+'"><span class="t"><b>'+t+'</b><small>'+d+'</small></span><span class="sw"></span></button>';}
+function loadProducts(){
+  api("/api/products").then(function(r){products=r.items||[];if(ui.view==="new"&&$("more"))fillMore();}).catch(function(){products=[];if($("more"))fillMore();});
+}
+function createSite(){
+  var o=ui.newOpts, btn=$("go");
+  btn.disabled=true;
+  api("/api/rise",{name:o.name,type:o.type,plugins:o.type==="wp"?o.plugins:[],shop:o.shop,bare:o.type==="jm"&&o.bare}).then(function(r){
+    if(!r._ok){toast(r.error||"Couldn’t start.");btn.disabled=false;return;}
+    ui.view="home";riseSeen=false;refreshSoon();
+  }).catch(function(){toast("Couldn’t reach picasso.");btn.disabled=false;});
+}
+
+/* ---------- rise: building / done / failed ---------- */
+var riseKind="",riseId="";
+var riseSeen=false;
+function riseView(main){
+  var r=S.rise, kind;
+  if(r.status==="running")kind="run";else if(r.status==="ok")kind="ok";else if(r.status==="stopped")kind="stopped";else kind="fail";
+  var k=kind+r.id+(ui.showLog?"L":"")+(ui.stopAsk?"S":"");
+  if(riseKind!==k){riseKind=k;main.scrollTop=0;buildRise(main,r,kind);}
+  if(kind==="run")updateRun(r);
+  if(kind==="stopped"){
+    var still=S.sites.some(function(s){return s.name===r.name;});
+    if(!still&&!riseDismissing){riseDismissing=true;api("/api/dismiss",{}).then(function(){riseDismissing=false;riseKind="";refreshSoon();});}
+  }
+}
+var riseDismissing=false;
+function buildRise(main,r,kind){
+  var o=r.options||{}, sub=kindName(o.type)+" · "+(S.mac?r.name+".picasso":r.name);
+  if(kind==="run"){
+    main.innerHTML='<div class="view glass stage"><div class="orb"></div><h2>Building '+esc(r.name)+'</h2><div class="sub">'+esc(sub)+'</div>'+
+      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="fill"></i></div><div class="pct" id="pct">0%</div><div class="step" id="step"></div>'+
+      '<p class="note">You can close this window. Picasso keeps building and picks up right here when you open it again.</p>'+
+      (ui.stopAsk?'<div class="sure"><span>Stop and remove the half-made site?</span><button class="pill small" data-act="stop-no">Keep building</button><button class="pill small danger" data-act="stop-yes">Stop and remove</button></div>':'<div class="btns" style="margin-top:14px"><button class="link" data-act="stop-ask">Stop and remove</button></div>')+'</div>';
+    updateRun(r);
+  }else if(kind==="ok"){
+    var res=r.result||{}, bits=[kindName(o.type)];
+    if(res.products)bits.push(res.products.join(", ")+" products");
+    if(res.orders)bits.push(res.orders.join(", ")+" orders");
+    bits.push(mmss(r.elapsed));
+    var look=(r.warnings||[]).length?'<div class="look"><b>Needs a look</b><ul>'+r.warnings.slice(0,3).map(function(w){return "<li>"+esc(w)+"</li>";}).join("")+'</ul></div>':"";
+    main.innerHTML='<div class="view glass stage calm"><div class="check">'+I.tick+'</div><h2>'+esc(r.name)+' is ready</h2><div class="sub">'+esc(bits.join(" · "))+'</div>'+
+      '<div class="btns" style="margin-top:6px"><button class="pill ink" data-act="done-admin" data-name="'+esc(r.name)+'">'+I.key+'Open admin</button><button class="pill" data-act="done-site" data-name="'+esc(r.name)+'">'+I.out+'Open site</button></div>'+look+
+      '<div class="btns" style="margin-top:18px"><button class="link" data-act="done-back">Back to sites</button></div></div>';
+  }else if(kind==="fail"){
+    main.innerHTML='<div class="view glass stage warn"><div class="check bad">'+I.warn+'</div><h2>Couldn’t finish '+esc(r.name)+'</h2><div class="sub">Stopped at: '+esc(r.label)+'</div>'+
+      (r.error?'<p class="note" style="margin-top:0">'+esc(r.error)+'</p>':'')+
+      '<div class="btns"><button class="pill ink" data-act="fail-remove" data-name="'+esc(r.name)+'">Remove it</button><button class="pill" data-act="fail-keep">Keep it to look around</button></div>'+
+      '<div class="btns" style="margin-top:14px"><button class="link" data-act="fail-log" data-name="'+esc(r.name)+'">'+(ui.showLog?"Hide details":"Show details")+'</button></div>'+(ui.showLog?'<div class="log" id="logbox">'+esc(ui.showLog)+'</div>':'')+'</div>';
+  }else{
+    main.innerHTML='<div class="view glass stage"><div class="orb"></div><h2>Stopping…</h2><div class="sub">Removing the half-made site</div></div>';
+  }
+}
+function updateRun(r){
+  var f=$("fill"); if(!f)return;
+  f.style.width=r.pct+"%";f.parentNode.setAttribute("aria-valuenow",r.pct);
+  $("pct").textContent=r.pct+"%";
+  $("step").innerHTML=esc(r.label||"Starting")+'<small>'+(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed)+'</small>';
+}
+
+/* ---------- health ---------- */
+function healthView(main){
+  var t=S.tool, key=JSON.stringify([ui.health,t&&[t.id,t.status,t.pct,t.label,t.note],ui.report]);
+  if(sig===key)return; sig=key;
+  var h=ui.health, body="";
+  if(!h){body='<div class="checks"><div class="skel"></div><div class="skel"></div></div>';}
+  else{
+    body='<div class="checks">'+h.checks.map(function(c){return '<div class="chk"><span class="ok'+(c.ok?"":" no")+'">'+(c.ok?I.tick:I.warn)+'</span><div><b>'+esc(c.label)+'</b><small>'+esc(c.detail)+'</small></div></div>';}).join("")+'</div>';
+    var fix=h.fix;
+    if(t&&t.kind==="fix"&&t.status==="running"){body+='<div class="hsec"><div class="t"><b>Fixing…</b><small>'+esc(t.label)+'</small><div class="mini"><i style="width:'+t.pct+'%"></i></div></div></div>';}
+    else if(fix){
+      var lab={docker:"Start Docker",fix:"Fix it",domains:"Set up addresses"}[fix];
+      body+='<div class="hsec"><div class="t"><b>Something needs a nudge</b><small>One click, nothing is deleted.</small></div><button class="pill ink" data-act="fix-'+fix+'">'+lab+'</button></div>';
+    }else{body+='<div class="hsec"><div class="t"><b>All good</b><small>Docker, addresses and sites look healthy.</small></div></div>';}
+    if(S.mac&&!S.domains.needed&&h.checks.every(function(c){return c.id!=="resolver"||c.detail==="Turned off";})&&h.checks.some(function(c){return c.detail==="Turned off";}))
+      body+='<div class="hsec"><div class="t"><b>Friendly addresses are off</b><small>New sites use localhost:port.</small></div><button class="pill" data-act="domains-unskip">Turn on</button></div>';
+  }
+  var upd;
+  if(t&&t.kind==="update"&&t.status==="running"){upd='<div class="hsec"><div class="t"><b>Updating picasso…</b><small>'+esc(t.label)+'</small><div class="mini"><i style="width:'+t.pct+'%"></i></div></div></div>';}
+  else{upd='<div class="hsec"><div class="t"><b>picasso '+esc(S.version)+'</b><small>'+(t&&t.kind==="update"&&t.status==="ok"?esc(t.note):t&&t.kind==="update"&&t.status==="fail"?"Update failed: "+esc(t.error):"Get the newest version from GitHub.")+'</small></div><button class="pill" data-act="update">Update</button></div>';}
+  var rep='<div class="hsec"><div class="t"><b>Full report</b><small>For when someone is helping you debug.</small></div><button class="pill small" data-act="report">'+(ui.report?"Hide":"Show")+'</button></div>'+(ui.report?'<div class="log" id="logbox">'+esc(ui.report)+'</div>':'');
+  main.innerHTML='<div class="view glass panel"><button class="back" data-act="home">'+I.back+'Sites</button><h1>Health</h1>'+body+upd+rep+'</div>';
+}
+function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(currentView()==="health"){sig="";render();}}).catch(function(){});}
+
+/* ---------- events ---------- */
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-act]"); if(!b||b.disabled)return;
+  var a=b.dataset.act, name=b.dataset.name;
+  switch(a){
+    case "new":
+      ui.newOpts={name:"",type:"jm",plugins:[],shop:true,bare:false,open:false,fixed:false};ui.view="new";sig="";render();break;
+    case "home":ui.view="home";ui.confirm=null;sig="";shown="";render();break;
+    case "kind":ui.newOpts.type=b.dataset.k;ui.newOpts.open=$("more").classList.contains("open");sig="";newView($("main"));sig="new|";break;
+    case "more":{var m=$("more"),open=!m.classList.contains("open");ui.newOpts.open=open;m.classList.toggle("open",open);b.setAttribute("aria-expanded",open);break;}
+    case "plugin":{var k=b.dataset.k,p=ui.newOpts.plugins,i=p.indexOf(k);if(i>=0)p.splice(i,1);else p.push(k);fillMore();break;}
+    case "toggle":{var kk=b.dataset.k;ui.newOpts[kk]=!ui.newOpts[kk];fillMore();break;}
+    case "create":createSite();break;
+    case "open":api("/api/open",{name:name,where:"site"});break;
+    case "admin":api("/api/open",{name:name,where:"admin"});toast("Opening "+name+" and signing you in…");break;
+    case "copy":copyText(b.dataset.url);toast("Address copied");break;
+    case "sleep":case "wake":
+      api("/api/"+a,{name:name}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});break;
+    case "burn":ui.confirm=name;sig="";render();break;
+    case "burn-no":ui.confirm=null;sig="";render();break;
+    case "burn-yes":ui.confirm=null;api("/api/burn",{name:name}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});sig="";break;
+    case "domains-setup":
+      ui.skipBusy=true;ui.domainMsg="";sig="";render();
+      api("/api/domains/setup",{}).then(function(r){ui.skipBusy=false;ui.domainMsg=r.ok?"":r.message;if(r.ok)toast("Friendly addresses are on");sig="";refreshSoon();});break;
+    case "domains-skip":api("/api/domains/skip",{}).then(function(){ui.domainMsg="";sig="";refreshSoon();});break;
+    case "domains-unskip":api("/api/domains/unskip",{}).then(function(){ui.health=null;sig="";loadHealth();refreshSoon();});break;
+    case "docker-start":ui.gateWait=true;sig="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
+    case "docker-get":api("/api/docker/get",{});break;
+    case "stop-ask":ui.stopAsk=true;riseKind="";render();break;
+    case "stop-no":ui.stopAsk=false;riseKind="";render();break;
+    case "stop-yes":ui.stopAsk=false;api("/api/stop",{}).then(function(){riseKind="";refreshSoon();});break;
+    case "done-admin":api("/api/open",{name:name,where:"admin"});toast("Opening "+name+" and signing you in…");break;
+    case "done-site":api("/api/open",{name:name,where:"site"});break;
+    case "done-back":api("/api/dismiss",{}).then(function(){ui.view="home";riseKind="";shown="";sig="";refreshSoon();});break;
+    case "fail-keep":api("/api/dismiss",{}).then(function(){ui.view="home";ui.showLog=null;riseKind="";shown="";sig="";refreshSoon();});break;
+    case "fail-remove":api("/api/burn-leftover",{name:name}).then(function(){ui.view="home";ui.showLog=null;riseKind="";shown="";sig="";refreshSoon();});break;
+    case "fail-log":
+      if(ui.showLog){ui.showLog=null;riseKind="";render();}
+      else api("/api/log?name="+encodeURIComponent(name)).then(function(r){ui.showLog=r.text||"No details.";riseKind="";render();});break;
+    case "health":ui.view="health";ui.health=null;ui.report=null;sig="";render();loadHealth();break;
+    case "fix-docker":api("/api/docker/start",{});toast("Starting Docker…");setTimeout(loadHealth,6000);break;
+    case "fix-fix":api("/api/fix",{}).then(function(){refreshSoon();});break;
+    case "fix-domains":
+      api("/api/domains/setup",{}).then(function(r){toast(r.ok?"Friendly addresses are on":r.message);loadHealth();refreshSoon();});break;
+    case "update":api("/api/update",{}).then(function(r){if(!r._ok)toast(r.error);refreshSoon();});break;
+    case "report":
+      if(ui.report){ui.report=null;sig="";render();}
+      else{ui.report="Collecting…";sig="";render();api("/api/report",{}).then(function(r){ui.report=r.text||"Nothing to show.";sig="";render();});}
+      break;
+  }
+});
+document.addEventListener("keydown",function(e){
+  if(e.key==="Escape"){var v=currentView();if(v==="new"||v==="health"){ui.view="home";ui.confirm=null;sig="";shown="";render();}}
+});
+// when a fix/update finishes, re-check health
+var lastToolStatus="";
+setInterval(function(){
+  if(!S||!S.tool)return; var s=S.tool.id+S.tool.status;
+  if(s!==lastToolStatus){lastToolStatus=s;if(S.tool.status!=="running"&&currentView()==="health"){loadHealth();}}
+},1000);
+poll();
+loadHealthQuiet();
+function loadHealthQuiet(){api("/api/health").then(function(h){ui.healthHint=!!h.fix;}).catch(function(){});setTimeout(loadHealthQuiet,60000);}
+</script>
+</body>
+</html>

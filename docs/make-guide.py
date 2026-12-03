@@ -474,7 +474,7 @@ def page_two(k):
 
     y = H - 48 * mm; heading(k, y, "More commands", BLUE); y -= 6 * mm
     for cmd, say, col in [
-        ("picasso live", "A site list that keeps itself up to date", BLUE),
+        ("picasso ui", "Open the picasso window: buttons, no typing", BLUE),
         ("picasso guide", "Open this guide", BLUE),
         ("picasso stock mysite", "Fill a WordPress shop with US products and orders", TEAL),
         ("picasso update", "Get the newest picasso and guide", BLUE),
@@ -490,7 +490,7 @@ def page_two(k):
         ("Product zips", "Leave them anywhere in Downloads. picasso uses the newest build."),
         ("Pro plugins", "Tutor LMS, Kirki and Growfund also install their Pro zip."),
         ("Ready-made shops", "WooCommerce and Kirki eCommerce start with US products and orders."),
-        ("WordPress menu", "A checklist: arrows to move, Space to tick, Enter to start."),
+        ("The window", "Run  picasso ui  for buttons instead of commands. Same sites, same tool."),
         ("After a restart", "Sites start again by themselves. Sleeping ones stay asleep."),
         ("One name, one site", "Two sites can't share a name, even if one is Joomla and one is WordPress."),
     ]:

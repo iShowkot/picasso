@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""picasso window server: a tiny local web server that gives picasso buttons instead of commands.
+
+Standard library only (Python 3.7+). It listens on 127.0.0.1 only, every request needs a random token,
+and every button simply runs the same `picasso` command you could type. It quits by itself when no window
+is open and nothing is running.
+"""
+import atexit
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOME = os.path.expanduser("~")
+PH = os.environ.get("PICASSO_HOME", os.path.join(HOME, ".picasso"))
+BIN = os.environ.get("PICASSO_BIN", os.path.join(PH, "picasso"))
+SITES = os.path.join(PH, "sites")
+LOGS = os.path.join(PH, "logs")
+UI_DIR = os.path.dirname(os.path.abspath(__file__))
+INDEX = os.path.join(UI_DIR, "index.html")
+SKIP_FLAG = os.path.join(PH, "ui-no-domains")
+IS_MAC = sys.platform == "darwin"
+DOMAIN = os.environ.get("PICASSO_DOMAIN", "picasso")
+DNS_PORT = "53535"
+IDLE_AFTER_BEAT = 45      # seconds without a heartbeat (after the first one) before we quit
+IDLE_BEFORE_BEAT = 240    # grace for the window to open the first time
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+TOKEN = os.environ.get("PICASSO_UI_TOKEN") or secrets.token_hex(12)
+STARTED = time.time()
+state_lock = threading.RLock()
+last_beat = [0.0]
+server_ref = [None]
+PORT_HOLDER = [0]
+
+
+# ---------------------------------------------------------------- helpers
+def log(*a):
+    sys.stderr.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+    sys.stderr.flush()
+
+
+def child_env(extra=None):
+    env = dict(os.environ)
+    front = ["/opt/homebrew/bin", "/usr/local/bin", "/Applications/Docker.app/Contents/Resources/bin",
+             "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    env["PATH"] = (env.get("PATH", "") + ":" if env.get("PATH") else "") + ":".join(front)
+    env["PICASSO_PLAIN"] = "1"
+    env["PICASSO_NOOPEN"] = "1"
+    env["PICASSO_HOME"] = PH
+    env["TERM"] = "dumb"
+    env["NO_COLOR"] = "1"
+    if os.path.exists(SKIP_FLAG):
+        env["PICASSO_DOMAINS"] = "0"
+    if extra:
+        env.update(extra)
+    return env
+
+
+def run(cmd, timeout=15, env=None):
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                           timeout=timeout, env=env or child_env(), universal_newlines=True)
+        return r.returncode, r.stdout
+    except FileNotFoundError:
+        return 127, ""
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    except Exception as e:  # noqa
+        return 1, str(e)
+
+
+def picasso_version():
+    try:
+        with open(BIN, "r", errors="replace") as f:
+            for line in f:
+                m = re.match(r'^VERSION="([^"]+)"', line)
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return "?"
+
+
+def parse_kv(path):
+    d = {}
+    try:
+        with open(path, "r", errors="replace") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.rstrip("\n").split("=", 1)
+                    d[k] = v
+    except OSError:
+        pass
+    return d
+
+
+def read_sites():
+    out = []
+    try:
+        names = sorted(os.listdir(SITES))
+    except OSError:
+        return out
+    for name in names:
+        d = parse_kv(os.path.join(SITES, name, ".picasso"))
+        if not d.get("TYPE"):
+            continue
+        host = d.get("HOST", "")
+        url = "http://" + host if host else "http://localhost:" + d.get("PORT", "")
+        out.append({"name": name, "type": d.get("TYPE"), "url": url, "friendly": bool(host),
+                    "port": d.get("PORT", ""), "token": d.get("TOKEN", "")})
+    return out
+
+
+def site_by_name(name):
+    for s in read_sites():
+        if s["name"] == name:
+            return s
+    return None
+
+
+# ---------------------------------------------------------------- docker
+_docker_cache = {"t": 0.0, "mode": "off", "running": set()}
+
+
+def docker_installed():
+    path = child_env()["PATH"]
+    return bool(shutil.which("docker", path=path)) or os.path.isdir("/Applications/Docker.app")
+
+
+def docker_state(force=False):
+    with state_lock:
+        if not force and time.time() - _docker_cache["t"] < 2.0:
+            return _docker_cache["mode"], _docker_cache["running"]
+    mode, running = "off", set()
+    if not docker_installed():
+        mode = "missing"
+    else:
+        rc, out = run(["docker", "ps", "--format", '{{.Label "com.docker.compose.project"}}'], timeout=8)
+        if rc == 0:
+            mode = "running"
+            running = set(x.strip() for x in out.splitlines() if x.strip())
+    with state_lock:
+        _docker_cache.update({"t": time.time(), "mode": mode, "running": running})
+    return mode, running
+
+
+def resolver_ok():
+    try:
+        with open("/etc/resolver/" + DOMAIN, "r") as f:
+            return ("port " + DNS_PORT) in f.read()
+    except OSError:
+        return False
+
+
+def domains_needed():
+    return IS_MAC and os.environ.get("PICASSO_DOMAINS", "1") != "0" and not os.path.exists(SKIP_FLAG) and not resolver_ok()
+
+
+# ---------------------------------------------------------------- jobs
+class Job(object):
+    def __init__(self, kind, name, cmd, options=None):
+        self.id = secrets.token_hex(4)
+        self.kind = kind
+        self.name = name
+        self.cmd = cmd
+        self.options = options or {}
+        self.started = time.time()
+        self.finished = None
+        self.status = "running"      # running | ok | fail | stopped
+        self.pct = 0
+        self.a = 0
+        self.b = 0
+        self.label = "Starting"
+        self.rc = None
+        self.tail = []
+        self.proc = None
+        self.error = ""
+        self.warnings = []
+        self.result = {}
+        self.stopping = False
+        self.note = ""
+        self.statusfile = os.path.join(LOGS, ".status-%s.txt" % self.id)
+
+    def to_json(self):
+        end = self.finished or time.time()
+        return {"id": self.id, "kind": self.kind, "name": self.name, "status": self.status, "pct": self.pct,
+                "a": self.a, "b": self.b, "label": self.label, "elapsed": int(end - self.started),
+                "error": self.error, "warnings": self.warnings, "result": self.result,
+                "options": self.options, "note": self.note}
+
+
+jobs = {"rise": None, "tool": None}
+quick = {}          # name -> {"action": str, "started": float}
+quick_errors = {}   # name -> (message, time)
+
+
+def read_status(job):
+    try:
+        with open(job.statusfile, "r", errors="replace") as f:
+            parts = f.read().strip().split("|", 3)
+        if len(parts) == 4:
+            job.pct = max(job.pct, min(99, int(parts[0] or 0))) if job.status == "running" else job.pct
+            job.a = int(parts[1] or 0)
+            job.b = int(parts[2] or 0)
+            if parts[3].strip():
+                job.label = parts[3].strip()
+    except (OSError, ValueError):
+        pass
+
+
+def parse_log(name):
+    """Warnings and PICASSO_RESULT values from the newest run in ~/.picasso/logs/<name>.log."""
+    path = os.path.join(LOGS, name + ".log")
+    warnings, results = [], {}
+    try:
+        with open(path, "r", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return warnings, results
+    start = 0
+    for i, line in enumerate(lines):
+        if line.startswith("=== picasso "):
+            start = i
+    for line in lines[start:]:
+        if line.startswith("!! ") or line.startswith("Warning: "):
+            if re.search(r" on line \d+", line):
+                continue
+            w = re.sub(r"^(!! |Warning: )", "", line).strip()
+            if w and w not in warnings:
+                warnings.append(w)
+        m = re.search(r"PICASSO_RESULT (\w+)=(.*)$", line)
+        if m:
+            vals = results.setdefault(m.group(1), [])
+            if m.group(2) not in vals:
+                vals.append(m.group(2))
+    return warnings[:6], results
+
+
+def error_from_tail(tail):
+    for line in reversed(tail):
+        if "✗" in line:
+            return line.replace("✗", "").strip()
+    for line in reversed(tail):
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def start_process(job, extra_env=None):
+    os.makedirs(LOGS, exist_ok=True)
+    try:
+        os.remove(job.statusfile)
+    except OSError:
+        pass
+    env = child_env({"PICASSO_STATUS": job.statusfile})
+    if extra_env:
+        env.update(extra_env)
+    job.proc = subprocess.Popen(job.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                env=env, start_new_session=True, universal_newlines=True, bufsize=1)
+
+    def reader():
+        try:
+            for line in job.proc.stdout:
+                job.tail.append(line.rstrip("\n"))
+                if len(job.tail) > 300:
+                    del job.tail[:100]
+        except Exception:  # noqa
+            pass
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    while job.proc.poll() is None:
+        read_status(job)
+        time.sleep(0.4)
+    t.join(timeout=3)
+    read_status(job)
+    job.rc = job.proc.returncode
+    return job.rc
+
+
+def run_rise(job):
+    rc = start_process(job)
+    with state_lock:
+        job.finished = time.time()
+        warnings, results = parse_log(job.name)
+        job.warnings = warnings
+        job.result = results
+        if job.stopping:
+            job.status = "stopped"
+        elif rc == 0:
+            job.status = "ok"
+            job.pct = 100
+            job.label = "Ready"
+        else:
+            job.status = "fail"
+            job.error = error_from_tail(job.tail) or "Something went wrong."
+        _docker_cache["t"] = 0.0
+
+
+def run_tool(job):
+    before = picasso_version()
+    rc = start_process(job)
+    with state_lock:
+        job.finished = time.time()
+        job.warnings, job.result = parse_log(job.name)
+        if rc == 0:
+            job.status = "ok"
+            job.pct = 100
+            job.label = "Done"
+            if job.kind == "update":
+                after = picasso_version()
+                job.note = ("Updated %s → %s" % (before, after)) if after != before else "You already have the newest picasso (%s)" % after
+                job.result = {"changed": [after != before]}
+        else:
+            job.status = "fail"
+            job.error = error_from_tail(job.tail) or "Something went wrong."
+        _docker_cache["t"] = 0.0
+    if job.kind == "update" and job.status == "ok" and job.result.get("changed") == [True]:
+        threading.Thread(target=restart_self, daemon=True).start()
+
+
+def restart_self():
+    """After an update the server code may be new: start over on the same port and token so the window keeps working."""
+    time.sleep(1.5)
+    log("restarting after update")
+    os.environ["PICASSO_UI_PORT"] = str(PORT_HOLDER[0])
+    os.environ["PICASSO_UI_TOKEN"] = TOKEN
+    try:
+        os.remove(os.path.join(PH, "ui.json"))
+    except OSError:
+        pass
+    try:
+        server_ref[0].server_close()
+    except Exception:  # noqa
+        pass
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+def run_quick(name, action):
+    cmd = [BIN, action, name] + (["-y"] if action == "burn" else [])
+    job = Job(action, name, cmd)
+    rc = start_process(job)
+    with state_lock:
+        quick.pop(name, None)
+        if rc != 0:
+            quick_errors[name] = (error_from_tail(job.tail) or "That didn't work. Try again.", time.time())
+        _docker_cache["t"] = 0.0
+
+
+def burn_after_stop(job):
+    """Stop a rise in progress, then remove the half-made site."""
+    proc = job.proc
+    job.stopping = True
+    try:
+        os.killpg(proc.pid, signal.SIGINT)
+    except Exception:  # noqa
+        pass
+    for _ in range(40):
+        if proc.poll() is not None:
+            break
+        time.sleep(0.5)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:  # noqa
+            pass
+    # run_rise finishes on its own; wait for it, then burn
+    for _ in range(40):
+        if job.finished:
+            break
+        time.sleep(0.25)
+    if site_by_name(job.name) or os.path.isdir(os.path.join(SITES, job.name)):
+        with state_lock:
+            quick[job.name] = {"action": "burn", "started": time.time()}
+        run_quick(job.name, "burn")
+
+
+# ---------------------------------------------------------------- state & actions
+def state_json():
+    mode, running = docker_state()
+    sites = []
+    with state_lock:
+        rise = jobs["rise"]
+        tool = jobs["tool"]
+        building = rise.name if rise and rise.status == "running" else None
+        for s in read_sites():
+            awake = None if mode != "running" else ("picasso-" + s["name"]) in running
+            busy = quick.get(s["name"], {}).get("action")
+            err = None
+            if s["name"] in quick_errors:
+                msg, t = quick_errors[s["name"]]
+                if time.time() - t < 20:
+                    err = msg
+                else:
+                    quick_errors.pop(s["name"], None)
+            if building == s["name"]:
+                busy = "building"
+            sites.append({"name": s["name"], "type": s["type"], "url": s["url"], "friendly": s["friendly"],
+                          "awake": awake, "busy": busy, "error": err})
+        if rise and rise.status == "ok" and rise.finished and time.time() - rise.finished > 1800:
+            jobs["rise"] = rise = None
+        out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
+               "rise": rise.to_json() if rise else None, "tool": tool.to_json() if tool else None,
+               "domains": {"needed": domains_needed()}}
+    return out
+
+
+def products():
+    rc, out = run([BIN, "products"], timeout=25)
+    items = []
+    if rc == 0:
+        for line in out.splitlines():
+            p = line.split("|")
+            if len(p) >= 3 and re.match(r"^[a-z0-9-]+$", p[0]):
+                items.append({"key": p[0], "label": p[1], "where": p[2], "missing": "NOT FOUND" in p[2]})
+    return items
+
+
+def health():
+    mode, running = docker_state(force=True)
+    sites = read_sites()
+    checks = []
+    checks.append({"id": "docker", "label": "Docker", "ok": mode == "running",
+                   "detail": {"running": "Running", "off": "Not running", "missing": "Not installed"}[mode]})
+    has_friendly = any(s["friendly"] for s in sites)
+    fix = None
+    if mode != "running":
+        fix = "docker"
+    if mode == "running" and has_friendly:
+        names = [x for x in run(["docker", "ps", "--filter", "label=com.docker.compose.project=picasso-router",
+                                 "--format", "{{.Names}}"], timeout=8)[1].splitlines() if x.strip()]
+        ok = len(names) >= 2
+        checks.append({"id": "router", "label": "Address router", "ok": ok,
+                       "detail": "Running" if ok else "Stopped, so .%s addresses show an error" % DOMAIN})
+        if not ok:
+            fix = fix or "fix"
+    if IS_MAC and os.environ.get("PICASSO_DOMAINS", "1") != "0" and not os.path.exists(SKIP_FLAG):
+        ok = resolver_ok()
+        checks.append({"id": "resolver", "label": "Friendly addresses (.%s)" % DOMAIN, "ok": ok,
+                       "detail": "Set up" if ok else "Not set up yet (needs your Mac password once)"})
+        if not ok:
+            fix = fix or "domains"
+    elif os.path.exists(SKIP_FLAG):
+        checks.append({"id": "resolver", "label": "Friendly addresses (.%s)" % DOMAIN, "ok": True, "detail": "Turned off"})
+    asleep = [s["name"] for s in sites if mode == "running" and ("picasso-" + s["name"]) not in running]
+    if sites:
+        checks.append({"id": "sites", "label": "Sites", "ok": True,
+                       "detail": ("%d awake" % (len(sites) - len(asleep))) + (", %d asleep" % len(asleep) if asleep else "")})
+    return {"checks": checks, "fix": fix, "version": picasso_version()}
+
+
+def open_url(url):
+    cmd = ["open", url] if IS_MAC else ["xdg-open", url]
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=child_env())
+        return True
+    except Exception:  # noqa
+        return False
+
+
+def setup_domains():
+    if not IS_MAC:
+        return False, "Only on a Mac."
+    script = ('do shell script "mkdir -p /etc/resolver; printf \'nameserver 127.0.0.1\\\\nport %s\\\\n\' > /etc/resolver/%s" '
+              'with prompt "Picasso wants to set up friendly site addresses like blog.%s (one time)." '
+              'with administrator privileges') % (DNS_PORT, DOMAIN, DOMAIN)
+    rc, out = run(["osascript", "-e", script], timeout=180)
+    if rc != 0 or not resolver_ok():
+        if "canceled" in out.lower() or "cancelled" in out.lower():
+            return False, "Cancelled. Nothing was changed."
+        return False, "Couldn't set it up. You can skip it and use localhost addresses."
+    return True, "Done"
+
+
+def start_rise(opts):
+    name = str(opts.get("name", "")).strip()
+    kind = opts.get("type")
+    if not NAME_RE.match(name):
+        return 400, {"error": "Use lowercase letters, numbers and dashes only."}
+    if kind not in ("jm", "wp"):
+        return 400, {"error": "Choose Joomla or WordPress."}
+    with state_lock:
+        cur = jobs["rise"]
+        if cur and cur.status == "running":
+            return 409, {"error": "Picasso is already building '%s'." % cur.name}
+        if os.path.exists(os.path.join(SITES, name)):
+            return 409, {"error": "A site called '%s' already exists." % name}
+        cmd = [BIN, "rise", kind, name, "--no-ask", "--no-open"]
+        if kind == "wp":
+            plugins = [p for p in opts.get("plugins", []) if isinstance(p, str) and re.match(r"^[a-z0-9-]+$", p)]
+            if plugins:
+                cmd.append("--plugins=" + ",".join(plugins))
+        if kind == "jm" and opts.get("bare"):
+            cmd.append("--bare")
+        if not opts.get("shop", True):
+            cmd.append("--no-seed")
+        cmd.append("--plain")
+        job = Job("rise", name, cmd, {"type": kind, "plugins": opts.get("plugins", []), "shop": bool(opts.get("shop", True)),
+                                      "bare": bool(opts.get("bare"))})
+        jobs["rise"] = job
+    threading.Thread(target=run_rise, args=(job,), daemon=True).start()
+    return 200, {"ok": True}
+
+
+def start_tool(kind):
+    with state_lock:
+        cur = jobs["tool"]
+        if cur and cur.status == "running":
+            return 409, {"error": "Picasso is busy."}
+        cmd = [BIN, {"fix": "fix", "update": "update"}[kind]]
+        job = Job(kind, kind, cmd)
+        jobs["tool"] = job
+    threading.Thread(target=run_tool, args=(job,), daemon=True).start()
+    return 200, {"ok": True}
+
+
+def start_quick(name, action):
+    if action not in ("sleep", "wake", "burn") or not NAME_RE.match(name or ""):
+        return 400, {"error": "Not a valid request."}
+    with state_lock:
+        if not site_by_name(name):
+            return 404, {"error": "No such site."}
+        cur = jobs["rise"]
+        if cur and cur.status == "running" and cur.name == name:
+            return 409, {"error": "That site is still being built."}
+        if name in quick:
+            return 409, {"error": "Already working on it."}
+        quick[name] = {"action": {"sleep": "sleeping", "wake": "waking", "burn": "burning"}[action], "started": time.time()}
+        quick_errors.pop(name, None)
+    threading.Thread(target=run_quick, args=(name, action), daemon=True).start()
+    return 200, {"ok": True}
+
+
+def busy_now():
+    with state_lock:
+        if quick:
+            return True
+        return any(j and j.status == "running" for j in jobs.values())
+
+
+# ---------------------------------------------------------------- http
+class Handler(BaseHTTPRequestHandler):
+    server_version = "picasso-ui"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # quiet
+        pass
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").lower()
+        return host in ("127.0.0.1:%d" % PORT_HOLDER[0], "localhost:%d" % PORT_HOLDER[0])
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", page=False):
+        if not isinstance(body, bytes):
+            body = (json.dumps(body) if ctype.startswith("application/json") else body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if page:
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authed(self):
+        if not self._host_ok():
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin not in ("http://127.0.0.1:%d" % PORT_HOLDER[0], "http://localhost:%d" % PORT_HOLDER[0]):
+            return False
+        return secrets.compare_digest(self.headers.get("X-Token", "").encode("utf-8", "replace"), TOKEN.encode("utf-8"))
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if path == "/favicon.ico":
+            return self._send(204, b"", "image/x-icon")
+        if path == "/ping":
+            if "beat=1" in query:
+                last_beat[0] = time.time()
+            return self._send(200, "ok", "text/plain")
+        if path == "/":
+            if not self._host_ok() or ("t=" + TOKEN) not in query.split("&"):
+                return self._send(403, "Open picasso from the picasso window or run: picasso ui", "text/plain")
+            try:
+                with open(INDEX, "r", encoding="utf-8") as f:
+                    html = f.read()
+            except OSError:
+                return self._send(500, "picasso's window files are missing. Run: picasso update", "text/plain")
+            last_beat[0] = time.time()
+            return self._send(200, html.replace("__TOKEN__", TOKEN), "text/html; charset=utf-8", page=True)
+        if not path.startswith("/api/") or not self._authed():
+            return self._send(403, {"error": "Not allowed."})
+        last_beat[0] = time.time()
+        if path == "/api/state":
+            return self._send(200, state_json())
+        if path == "/api/products":
+            return self._send(200, {"items": products()})
+        if path == "/api/health":
+            return self._send(200, health())
+        if path == "/api/log":
+            name = ""
+            for part in query.split("&"):
+                if part.startswith("name="):
+                    name = part[5:]
+            if not NAME_RE.match(name):
+                return self._send(400, {"error": "bad name"})
+            try:
+                with open(os.path.join(LOGS, name + ".log"), "r", errors="replace") as f:
+                    lines = f.read().splitlines()
+                start = 0
+                for i, line in enumerate(lines):
+                    if line.startswith("=== picasso "):
+                        start = i
+                text = "\n".join(lines[start:][-60:])
+            except OSError:
+                text = "No log yet."
+            return self._send(200, {"text": text})
+        return self._send(404, {"error": "Not found."})
+
+    def do_POST(self):
+        path = self.path.partition("?")[0]
+        if not path.startswith("/api/") or not self._authed():
+            return self._send(403, {"error": "Not allowed."})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+        except Exception:  # noqa
+            return self._send(400, {"error": "Bad request."})
+        last_beat[0] = time.time()
+        if path == "/api/rise":
+            code, out = start_rise(body)
+            return self._send(code, out)
+        if path in ("/api/sleep", "/api/wake", "/api/burn"):
+            code, out = start_quick(str(body.get("name", "")), path.rsplit("/", 1)[1])
+            return self._send(code, out)
+        if path == "/api/open":
+            s = site_by_name(str(body.get("name", "")))
+            if not s:
+                return self._send(404, {"error": "No such site."})
+            url = s["url"]
+            if body.get("where") == "admin":
+                if s["type"] == "joomla":
+                    url += "/administrator/?picasso_login=" + s["token"]
+                else:
+                    url += "/?picasso_login=" + s["token"]
+            return self._send(200, {"ok": open_url(url)})
+        if path == "/api/dismiss":
+            with state_lock:
+                for k in ("rise", "tool"):
+                    j = jobs[k]
+                    if j and j.status != "running":
+                        jobs[k] = None
+            return self._send(200, {"ok": True})
+        if path == "/api/stop":
+            with state_lock:
+                j = jobs["rise"]
+            if not j or j.status != "running":
+                return self._send(409, {"error": "Nothing to stop."})
+            threading.Thread(target=burn_after_stop, args=(j,), daemon=True).start()
+            return self._send(200, {"ok": True})
+        if path == "/api/burn-leftover":
+            # remove a half-made site after a failed build
+            name = str(body.get("name", ""))
+            if NAME_RE.match(name) and os.path.isdir(os.path.join(SITES, name)):
+                with state_lock:
+                    quick[name] = {"action": "burn", "started": time.time()}
+                threading.Thread(target=run_quick, args=(name, "burn"), daemon=True).start()
+            with state_lock:
+                j = jobs["rise"]
+                if j and j.status != "running" and j.name == name:
+                    jobs["rise"] = None
+            return self._send(200, {"ok": True})
+        if path == "/api/docker/start":
+            ok = False
+            if IS_MAC:
+                try:
+                    subprocess.Popen(["open", "-a", "Docker"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=child_env())
+                    ok = True
+                except Exception:  # noqa
+                    ok = False
+            return self._send(200, {"ok": ok})
+        if path == "/api/docker/get":
+            return self._send(200, {"ok": open_url("https://www.docker.com/products/docker-desktop/")})
+        if path == "/api/fix":
+            code, out = start_tool("fix")
+            return self._send(code, out)
+        if path == "/api/update":
+            code, out = start_tool("update")
+            return self._send(code, out)
+        if path == "/api/domains/setup":
+            ok, msg = setup_domains()
+            return self._send(200, {"ok": ok, "message": msg})
+        if path == "/api/domains/skip":
+            try:
+                open(SKIP_FLAG, "w").write("skipped\n")
+            except OSError:
+                pass
+            return self._send(200, {"ok": True})
+        if path == "/api/domains/unskip":
+            try:
+                os.remove(SKIP_FLAG)
+            except OSError:
+                pass
+            return self._send(200, {"ok": True})
+        if path == "/api/report":
+            rc, out = run([BIN, "doctor"], timeout=90)
+            return self._send(200, {"text": out})
+        return self._send(404, {"error": "Not found."})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def write_ui_json(port):
+    path = os.path.join(PH, "ui.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"port": port, "token": TOKEN, "pid": os.getpid()}, f)
+    os.replace(tmp, path)
+
+
+def cleanup():
+    try:
+        path = os.path.join(PH, "ui.json")
+        with open(path) as f:
+            if json.load(f).get("pid") == os.getpid():
+                os.remove(path)
+    except Exception:  # noqa
+        pass
+
+
+def idle_watch(httpd):
+    while True:
+        time.sleep(3)
+        if busy_now():
+            continue
+        now = time.time()
+        if last_beat[0]:
+            if now - last_beat[0] > IDLE_AFTER_BEAT:
+                break
+        elif now - STARTED > IDLE_BEFORE_BEAT:
+            break
+    log("no window open and nothing running: quitting")
+    httpd.shutdown()
+
+
+def main():
+    os.makedirs(PH, exist_ok=True)
+    os.makedirs(LOGS, exist_ok=True)
+    want = int(os.environ.pop("PICASSO_UI_PORT", "0") or 0)
+    os.environ.pop("PICASSO_UI_TOKEN", None)
+    httpd = None
+    for attempt in range(20):
+        try:
+            httpd = Server(("127.0.0.1", want), Handler)
+            break
+        except OSError:
+            if not want:
+                raise
+            time.sleep(0.5)
+    if httpd is None:
+        httpd = Server(("127.0.0.1", 0), Handler)
+    PORT_HOLDER[0] = httpd.server_address[1]
+    server_ref[0] = httpd
+    write_ui_json(PORT_HOLDER[0])
+    atexit.register(cleanup)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
+    threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
+    log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))
+    try:
+        httpd.serve_forever()
+    finally:
+        cleanup()
+
+
+if __name__ == "__main__":
+    main()

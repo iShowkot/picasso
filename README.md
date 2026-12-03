@@ -4,6 +4,7 @@ Create and delete throwaway **Joomla and WordPress** sites on your own computer 
 No agent, no Local app — just a command.
 
 ```
+picasso ui               # open the picasso window: buttons instead of commands
 picasso rise jm mysite   # new Joomla site (SP Page Builder, EasyStore, Helix + dummy shop)
 picasso rise wp mysite   # new WordPress site (asks which plugins)
 picasso burn mysite      # delete it (you type the name to confirm)
@@ -28,7 +29,15 @@ Every new site opens in your browser already logged in, at its own address like 
 (Mac only; the first time, macOS asks for your password once). `http://localhost:<port>` always works too.
 Test login: `admin` / `Admin#Test12345`.
 
-## What you see
+## The picasso window (no commands)
+Run `picasso ui` once, or open **Picasso** from Launchpad afterwards. You get your sites as cards with
+**Open, Admin (already logged in), Sleep/Wake and Burn**, a **+ New site** button (name, Joomla or WordPress,
+optional plugins), live progress while a site builds, and a small **Health** page that fixes Docker or address
+problems and updates picasso. Closing the window never stops a build.
+The first time, picasso builds the little window on your own Mac (a few seconds, needs Apple's Command Line Tools,
+which macOS offers to install if they're missing). If that isn't possible it uses a Chrome app window or your browser instead.
+
+## What you see (in Terminal)
 Every command shows one progress bar with the current step, real counts where picasso has them
 (products 92/148, orders 12/24) and a timer. The details go to a log in `~/.picasso/logs/`.
 When it finishes you get a summary card: address, login, what was installed, and anything that needs a look.
