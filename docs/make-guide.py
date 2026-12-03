@@ -491,7 +491,7 @@ def page_two(k):
         ("Pro plugins", "Tutor LMS, Kirki and Growfund also install their Pro zip."),
         ("Ready-made shops", "WooCommerce and Kirki eCommerce start with US products and orders."),
         ("WordPress menu", "A checklist: arrows to move, Space to tick, Enter to start."),
-        ("After a restart", "Your sites are asleep. Use  wake  to bring them back."),
+        ("After a restart", "Sites start again by themselves. Sleeping ones stay asleep."),
         ("One name, one site", "Two sites can't share a name, even if one is Joomla and one is WordPress."),
     ]:
         k.setFillColor(INK); k.setFont("Helvetica-Bold", 10.5); k.drawString(M, y, b)

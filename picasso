@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.8.2"
+VERSION="1.8.3"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -807,6 +807,7 @@ rise_joomla() {
 services:
   db:
     image: mariadb:11
+    restart: unless-stopped
     environment:
       MARIADB_DATABASE: joomla
       MARIADB_USER: joomla
@@ -819,6 +820,7 @@ services:
       retries: 30
   web:
     image: joomla:apache   # always the newest Joomla (6.x today); refreshed on every rise
+    restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:\${PORT}:80"]
@@ -942,6 +944,7 @@ rise_wordpress() {
 services:
   db:
     image: mariadb:11
+    restart: unless-stopped
     environment:
       MARIADB_DATABASE: wp
       MARIADB_USER: wp
@@ -954,6 +957,7 @@ services:
       retries: 30
   web:
     image: wordpress:latest
+    restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
     ports: ["127.0.0.1:\${PORT}:80"]
@@ -1463,6 +1467,14 @@ cmd_scorch() {
   echo "  🔥 All $count sites burned."; echo; cmd_roll
 }
 
+# Sites come back by themselves after the Mac or Docker restarts (sleep still keeps them stopped).
+# Sites made before 1.8.3 lack this in their compose file, so set it on their containers directly.
+site_autostart() {
+  local ids; ids="$(docker ps -aq --filter "label=com.docker.compose.project=picasso-$1" --filter "label=com.docker.compose.oneoff=False" 2>/dev/null)"
+  [ -n "$ids" ] && docker update --restart unless-stopped $ids >/dev/null 2>&1
+  return 0
+}
+
 # ---------- sleep / wake / roll / peek ----------
 cmd_sleep() {
   [ $# -ge 1 ] || die "Usage: picasso sleep <name>"; need_site "$1"
@@ -1479,6 +1491,7 @@ cmd_wake() {
   ui_step "Checking Docker" 1; ensure_docker
   ui_step "Starting the address router" 2; [ -n "$(site_get "$1" HOST)" ] && router_sync
   ui_step "Starting $1" 4; dc "$1" start || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }
+  site_autostart "$1"
   ui_step "Opening the site" 1; open_site "$1"
   ui_end ok
   echo "  ${C_GREEN}●$C_OFF '$1' is awake → $(site_url "$1")"; echo; cmd_roll
@@ -1609,6 +1622,7 @@ cmd_doctor() {
     for d in "$SITES"/*/; do
       [ -d "$d" ] || continue; n="$(basename "$d")"; h="$(site_get "$n" HOST)"
       echo "--- site $n · $(site_get "$n" TYPE) · port $(site_get "$n" PORT) · HOST=${h:-none}"
+      echo "state: $(docker inspect "picasso-$n-web-1" --format '{{.State.Status}} (restart policy: {{.HostConfig.RestartPolicy.Name}})' 2>&1)"
       echo "web networks: $(docker inspect "picasso-$n-web-1" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}({{join $v.Aliases ","}}) {{end}}' 2>&1)"
       echo "localhost: HTTP $(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://localhost:$(site_get "$n" PORT)/" 2>&1)"
       if [ -n "$h" ]; then

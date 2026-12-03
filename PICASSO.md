@@ -84,7 +84,8 @@ Every `rise` also accepts `--zips=/folder` (search there instead of `~/Downloads
   Browsers search for unknown endings typed by hand: type `http://shop.picasso` or `shop.picasso/`.
   Remove: `picasso scorch`, `docker compose -p picasso-router down`, `sudo rm /etc/resolver/picasso`.
 - Login (Joomla and WordPress): `admin` / `Admin#Test12345`.
-- Sites have no restart policy, so they are asleep after the computer or Docker restarts. Use `wake`.
+- Sites use `restart: unless-stopped`: they come back by themselves after the computer or Docker restarts; `sleep` keeps
+  them stopped until `wake`. Sites made before 1.8.3 get the same policy the first time they are woken (`site_autostart`).
 - Every PHP container gets 512 MB upload/post limits, 1024 MB memory and 600 s timeouts. Joomla's media manager
   limit is also set to 512 MB.
 
