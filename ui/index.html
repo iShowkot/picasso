@@ -504,13 +504,14 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
       return done({version:"demo",fix:M.healthOk?null:"fix",checks:[{id:"docker",label:"Docker",ok:true,detail:"Running"},{id:"router",label:"Address router",ok:M.healthOk,detail:M.healthOk?"Running":"Stopped, so .picasso addresses show an error"},{id:"sites",label:"Sites",ok:true,detail:"2 awake, 1 asleep"}]});
     case "/api/rise":
       if(M.sites.some(function(s){return s.name===name;}))return done({_ok:false,error:"A site called '"+name+"' already exists."});
+      if(M.rise&&M.rise.status==="running"){M.queue=M.queue||[];M.queue.push(name);return done({ok:true,queued:M.queue.length,after:M.rise.name});}
       mockT0=Date.now();M.rise={id:"r"+mockT0,kind:"rise",name:name,status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{type:body.type},note:""};
       M.pendingSite={name:name,type:body.type==="jm"?"joomla":"wordpress"};return done({ok:true});
     case "/api/dismiss":
@@ -755,7 +756,7 @@ function renderSearch(){
 function renderLive(){
   var el=$("live"), r=S&&S.rise, html="";
   if(r&&ui.riseHidden===r.id&&!activeModal()){
-    var txt=r.status==="running"?"Building "+esc(r.name)+" · "+r.pct+"%":r.status==="ok"?esc(r.name)+" is ready":"Couldn’t finish "+esc(r.name);
+    var txt=r.status==="running"?"Building "+esc(r.name)+" · "+r.pct+"%"+((S.queue||[]).length?" · "+S.queue.length+" next":""):r.status==="ok"?esc(r.name)+" is ready":"Couldn’t finish "+esc(r.name);
     html='<button class="glass livepill" data-act="rise-show">'+(r.status==="running"?'<span class="spin"></span>':'')+txt+'</button>';
   }
   if(el.dataset.h!==html){el.innerHTML=html;el.dataset.h=html;}
@@ -819,7 +820,7 @@ function createHTML(){
     '<div class="pills2" id="ckind"></div>'+
     '<div id="cplug"></div>'+
     '<div id="ccust"></div>'+
-    '<div class="foot stick"><button class="ghost" data-act="close" style="font-size:15px;min-height:44px;padding:0 18px">Cancel</button><button class="wbtn" id="cgo" data-act="create">Create site</button></div></div></div>';
+    '<div class="foot stick"><button class="ghost" data-act="close" style="font-size:15px;min-height:44px;padding:0 18px">Cancel</button><button class="wbtn" id="cgo" data-act="create">'+(S.rise&&S.rise.status==="running"?"Add to queue":"Create site")+'</button></div></div></div>';
 }
 function initCreate(){
   var nm=$("cn");
@@ -875,6 +876,7 @@ function createSite(){
   $("cgo").style.pointerEvents="none";
   api("/api/rise",{name:n,type:o.type,plugins:o.type==="wp"?o.plugins:[],shop:o.type==="wp"?(hasShop(o)&&o.shop):o.shop,bare:o.type==="jm"&&o.bare}).then(function(r){
     if(!r._ok){toast(r.error||"Couldn’t start.");validateName();return;}
+    if(r.queued){ui.modal=null;sigModal="";toast(n+" is next. It starts when "+r.after+" is ready.");refreshSoon();return;}
     ui.modal=null;ui.riseHidden=null;sigModal="";refreshSoon();
   }).catch(function(){toast("Couldn’t reach picasso.");validateName();});
 }
@@ -883,7 +885,7 @@ function createSite(){
 var riseKey="";
 function riseModal(host_){
   var r=S.rise, kind=r.status==="running"?"run":r.status==="ok"?"ok":r.status==="stopped"?"stopped":"fail";
-  var k=kind+r.id+(ui.showLog?"L":"")+(ui.stopAsk?"S":"");
+  var k=kind+r.id+(ui.showLog?"L":"")+(ui.stopAsk?"S":"")+(S.queue||[]).join(",");
   if(sigModal!=="rise|"+k){sigModal="rise|"+k;host_.innerHTML=riseHTML(r,kind);}
   if(kind==="run")updateRun(r);
   if(kind==="stopped"){
@@ -898,7 +900,7 @@ function riseHTML(r,kind){
     return '<div class="veil nv"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
       '<div class="didyou" style="font-size:13px;color:var(--text2);margin:6px 0 -4px">Did you know?</div>'+'<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
       '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div>'+
-      (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px;text-decoration:none">Stop and remove</button></div>')+'</div></div>';
+      (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><button class="link" data-act="stop-ask" style="margin-left:-8px;text-decoration:none">Stop and remove</button><button class="link" data-act="rise-add" style="text-decoration:none">Add another site</button>'+((S.queue||[]).length?'<span style="font-size:13px;color:var(--text2)">Next: '+(S.queue||[]).map(esc).join(", ")+'</span>':'')+'</div>')+'</div></div>';
   }
   if(kind==="ok"){
     var res=r.result||{}, bits=[kindName(o.type)];
@@ -1004,6 +1006,7 @@ document.addEventListener("click",function(e){
   switch(a){
     case "card":
       clearTimeout(cardTimer);cardTimer=setTimeout(function(){openDetail(name);},230);break;
+    case "rise-add":ui.riseHidden=S.rise&&S.rise.id;ui.newOpts={name:"client-demo",type:"wp",plugins:[],shop:true,bare:false,open:false};ui.modal="create";sigModal="";render();break;
     case "new":
       ui.newOpts={name:"client-demo",type:"wp",plugins:[],shop:true,bare:false,open:false};ui.modal="create";sigModal="";render();break;
     case "close":closeModal();break;

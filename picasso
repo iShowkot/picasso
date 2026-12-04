@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.50"
+VERSION="1.9.51"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -814,13 +814,37 @@ helix_urls() {
 }
 
 # Docker reuses an image it already has, so "latest" would stay at whatever was first downloaded.
-# Pull before every rise; offline, fall back to the copy on this computer.
+# The site's own app image (Joomla / WordPress) is checked on every rise; everything after "--" is only fetched
+# if it is missing. All checks run at the same time, and a slow network can't hold up a rise when a copy is
+# already on this computer: after 20 seconds the check is dropped and that copy is used.
 fresh_images() {
-  local img
+  local img optional=0 need_all=0 t=0 p alive pids=()
   for img in "$@"; do
-    note "Checking for the newest $img"
-    docker pull -q "$img" || { docker image inspect "$img" >/dev/null 2>&1 \
-      && echo "!! Couldn't check for a newer $img (offline?), so this site uses the copy already on this computer." ; }
+    if [ "$img" = "--" ]; then optional=1; continue; fi
+    if [ $optional = 1 ]; then
+      docker image inspect "$img" >/dev/null 2>&1 && continue
+      need_all=1
+      ( docker pull -q "$img" >/dev/null 2>&1 ) &
+    else
+      docker image inspect "$img" >/dev/null 2>&1 || need_all=1
+      ( docker pull -q "$img" >/dev/null 2>&1 || { docker image inspect "$img" >/dev/null 2>&1 \
+        && echo "!! Couldn't check for a newer $img (offline?), so this site uses the copy already on this computer."; } ) &
+    fi
+    pids+=($!)
+  done
+  [ ${#pids[@]} -gt 0 ] || return 0
+  note "Checking for the newest versions"
+  if [ $need_all = 1 ]; then
+    for p in "${pids[@]}"; do wait "$p" 2>/dev/null; done
+    return 0
+  fi
+  while [ $t -lt 40 ]; do
+    alive=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && alive=1; done
+    [ $alive = 0 ] && break
+    sleep 0.5; t=$((t + 1))
+  done
+  for p in "${pids[@]}"; do
+    if kill -0 "$p" 2>/dev/null; then pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; echo "!! The check for newer images was slow, so this site uses the copy already on this computer."; fi
   done
   return 0
 }
@@ -880,7 +904,7 @@ volumes:
 $(net_top "$name")
 EOF
   ui_step "Downloading (first time takes a few minutes)" 20
-  fresh_images joomla:apache mariadb:11
+  fresh_images joomla:apache -- mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
   ui_step "Installing Joomla" 20
@@ -1027,7 +1051,7 @@ volumes:
 $(net_top "$name")
 EOF
   ui_step "Downloading (first time takes a few minutes)" 20
-  fresh_images wordpress:latest wordpress:cli mariadb:11
+  fresh_images wordpress:latest -- wordpress:cli mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
   ui_step "Installing WordPress" 20

@@ -290,6 +290,7 @@ class Job(object):
 
 
 jobs = {"rise": None, "tool": None}
+rise_queue = []     # builds waiting for the current one (a list of cleaned options)
 quick = {}          # name -> {"action": str, "started": float}
 quick_errors = {}   # name -> (message, time)
 
@@ -395,6 +396,8 @@ def run_rise(job):
             job.status = "fail"
             job.error = error_from_tail(job.tail) or "Something went wrong."
         _docker_cache["t"] = 0.0
+    if job.status == "ok" and rise_queue:
+        threading.Timer(12.5, advance_queue).start()
 
 
 def run_tool(job):
@@ -473,6 +476,7 @@ def burn_after_stop(job):
         with state_lock:
             quick[job.name] = {"action": "burn", "started": time.time()}
         run_quick(job.name, "burn")
+    advance_queue()
 
 
 # ---------------------------------------------------------------- state & actions
@@ -500,7 +504,7 @@ def state_json():
         if rise and rise.status == "ok" and rise.finished and time.time() - rise.finished > 1800:
             jobs["rise"] = rise = None
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
-               "rise": rise.to_json() if rise else None, "tool": tool.to_json() if tool else None,
+               "rise": rise.to_json() if rise else None, "queue": [q["name"] for q in rise_queue], "tool": tool.to_json() if tool else None,
                "domains": {"needed": domains_needed()}, "latest": newer_version(),
                "user": first_name(), "prefs": load_prefs()}
     return out
@@ -584,13 +588,28 @@ def start_rise(opts):
         return 400, {"error": "Choose Joomla or WordPress."}
     with state_lock:
         cur = jobs["rise"]
+        if os.path.exists(os.path.join(SITES, name)) or any(q.get("name") == name for q in rise_queue):
+            return 409, {"error": "A site called '%s' already exists." % name}
         if cur and cur.status == "running":
-            return 409, {"error": "Picasso is already building '%s'." % cur.name}
+            if len(rise_queue) >= 5:
+                return 409, {"error": "Five sites are already waiting. Let some finish first."}
+            rise_queue.append(clean_opts(opts, name, kind))
+            return 200, {"ok": True, "queued": len(rise_queue), "after": cur.name}
         for other in read_sites():
             if building_elsewhere(other["name"]):
                 return 409, {"error": "Picasso is already building '%s'." % other["name"]}
-        if os.path.exists(os.path.join(SITES, name)):
-            return 409, {"error": "A site called '%s' already exists." % name}
+        return _launch_rise(clean_opts(opts, name, kind))
+
+
+def clean_opts(opts, name, kind):
+    return {"name": name, "type": kind, "plugins": [p for p in opts.get("plugins", []) if isinstance(p, str) and re.match(r"^[a-z0-9-]+$", p)],
+            "shop": bool(opts.get("shop", True)), "bare": bool(opts.get("bare"))}
+
+
+def _launch_rise(opts):
+    """Start a build. Caller holds state_lock and has checked the name."""
+    name, kind = opts["name"], opts["type"]
+    if True:
         cmd = [BIN, "rise", kind, name, "--no-ask", "--no-open"]
         if kind == "wp":
             plugins = [p for p in opts.get("plugins", []) if isinstance(p, str) and re.match(r"^[a-z0-9-]+$", p)]
@@ -606,6 +625,28 @@ def start_rise(opts):
         jobs["rise"] = job
     threading.Thread(target=run_rise, args=(job,), daemon=True).start()
     return 200, {"ok": True}
+
+
+def advance_queue():
+    """Start the next waiting site once the current one is done and out of the way."""
+    with state_lock:
+        cur = jobs["rise"]
+        if not rise_queue:
+            return
+        if cur and cur.status == "running":
+            return
+        if cur and cur.status == "fail":
+            return                      # the person decides what to do with a failed build first
+        if cur and cur.status == "ok" and cur.finished and time.time() - cur.finished < 12:
+            threading.Timer(12.5 - (time.time() - cur.finished), advance_queue).start()
+            return                      # give the window a moment to open the finished site's admin
+        while rise_queue:
+            nxt = rise_queue.pop(0)
+            if os.path.exists(os.path.join(SITES, nxt["name"])):
+                continue
+            jobs["rise"] = None
+            _launch_rise(nxt)
+            return
 
 
 def start_tool(kind):
@@ -764,6 +805,7 @@ class Handler(BaseHTTPRequestHandler):
                     j = jobs[k]
                     if j and j.status != "running":
                         jobs[k] = None
+            advance_queue()
             return self._send(200, {"ok": True})
         if path == "/api/stop":
             with state_lock:
@@ -783,6 +825,7 @@ class Handler(BaseHTTPRequestHandler):
                 j = jobs["rise"]
                 if j and j.status != "running" and j.name == name:
                     jobs["rise"] = None
+            advance_queue()
             return self._send(200, {"ok": True})
         if path == "/api/docker/start":
             ok = False
