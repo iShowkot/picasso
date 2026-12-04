@@ -24,7 +24,7 @@ func drawIcon(_ s: CGFloat) {
     tilePath.lineWidth = max(1, s * 0.006)
     tilePath.stroke()
 
-    let name = "Picasso" as NSString
+    let name = "picasso." as NSString
     var size = s * 0.2
     var attrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: size, weight: .semibold),
