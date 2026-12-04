@@ -138,10 +138,13 @@ button svg{width:18px;height:18px}
 .prog-top{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
 .prog-l{font-size:16px;font-weight:500}
 .prog-pc{font-size:16px;color:var(--text2);font-variant-numeric:tabular-nums}
-.segs{display:flex;gap:6px;height:8px}
-.seg{flex:1;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;position:relative}
-.seg b{position:absolute;inset:0;border-radius:99px;background:#fff;transform:scaleX(0);transform-origin:left;transition:transform .7s cubic-bezier(.3,.7,.2,1)}
-.seg.cur b{background:linear-gradient(90deg,rgba(255,255,255,.75),#fff)}
+.segs{display:flex;gap:8px;height:14px}
+.seg{flex:1;border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 1px 3px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.05);position:relative}
+.seg b{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:linear-gradient(90deg,#E4F58A,#B5E04F 55%,#8FCB3D);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 3px rgba(70,120,10,.35);transition:width .7s cubic-bezier(.3,.7,.2,1),box-shadow .7s}
+.seg.cur b{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 3px rgba(70,120,10,.3),0 0 16px rgba(190,255,80,.55),0 0 4px rgba(210,255,120,.8)}
+.seg b::after{content:"";position:absolute;right:0;top:0;bottom:0;width:min(46px,100%);border-radius:99px;background:radial-gradient(ellipse at 85% 50%,rgba(255,255,230,.95),rgba(255,255,200,.45) 45%,transparent 75%);opacity:0;transition:opacity .5s}
+.seg.cur b::after{opacity:1}
+@media (prefers-reduced-motion:reduce){.seg b{transition:none}}
 .prog-bot{font-size:13px;color:var(--text2);font-variant-numeric:tabular-nums}
 .bar{position:relative;min-height:76px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--glassLine);overflow:hidden}
 .pbar{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,.34));transition:width .6s linear;overflow:hidden;box-shadow:inset -2px 0 0 rgba(255,255,255,.75),4px 0 22px rgba(255,255,255,.35)}
@@ -900,9 +903,9 @@ function riseHTML(r,kind){
 function updateRun(r){
   var f=$("rsegs"); if(!f)return;
   $("rbar").setAttribute("aria-valuenow",r.pct);
-  var n=r.b>=2&&r.b<=12?r.b:1;
+  var n=1;
   if(f.children.length!==n){f.innerHTML=new Array(n+1).join('<i class="seg"><b></b></i>');}
-  for(var i=0;i<n;i++){var fr=Math.max(0,Math.min(1,(r.pct/100-i/n)*n));f.children[i].firstChild.style.transform="scaleX("+fr+")";f.children[i].className="seg"+(fr>0&&fr<1?" cur":"");}
+  for(var i=0;i<n;i++){var fr=Math.max(0,Math.min(1,(r.pct/100-i/n)*n));f.children[i].firstChild.style.width=(fr*100)+"%";f.children[i].className="seg"+(fr>0&&fr<1?" cur":"");}
   $("rpc").textContent=r.pct+"%";
   $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
@@ -943,7 +946,7 @@ function updateSection(t){
   var dot=function(c){return '<span style="flex:none;width:10px;height:10px;border-radius:50%;background:'+c+';margin-right:12px;display:inline-block"></span>';};
   if(upd&&upd.status==="running"||ui.restarting&&!(upd&&upd.status==="fail")){
     var pct=ui.restarting?100:upd.pct, stage=ui.restarting?"Restarting":pct<45?"Downloading":pct<85?"Installing":"Finishing";
-    var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="transform:scaleX('+fr+')"></b></i>';}
+    var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="width:'+(fr*100)+'%"></b></i>';}
     return '<div class="hsec" style="flex-direction:column;align-items:stretch;justify-content:center;gap:12px;min-height:85px"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div>';
   }
   if(upd&&upd.status==="fail")
