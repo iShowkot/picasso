@@ -951,6 +951,31 @@ def cleanup():
         pass
 
 
+def plugins_loop():
+    """Quietly look for plugin / extension updates on awake sites: soon after start, then every few hours."""
+    time.sleep(25)
+    while True:
+        try:
+            mode, running = docker_state(True)
+            if mode == "running":
+                for s in read_sites():
+                    if ("picasso-" + s["name"]) not in running:
+                        continue
+                    with state_lock:
+                        cur = plugs.get(s["name"])
+                        if cur and time.time() - cur["t"] < 3 * 3600:
+                            continue
+                    if start_plugins(s["name"], "check", "")[0] == 200:
+                        for _ in range(240):
+                            time.sleep(1)
+                            with state_lock:
+                                if plugs.get(s["name"], {}).get("status") not in ("checking", "updating"):
+                                    break
+        except Exception as e:  # noqa
+            log("plugin check:", e)
+        time.sleep(30 * 60)
+
+
 def idle_watch(httpd):
     while True:
         time.sleep(3)
@@ -989,6 +1014,7 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
+    threading.Thread(target=plugins_loop, daemon=True).start()
     threading.Thread(target=latest_loop, daemon=True).start()
     log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))
     try:

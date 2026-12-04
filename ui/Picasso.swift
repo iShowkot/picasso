@@ -115,6 +115,15 @@ Trying again in a moment. If this stays, open Terminal and run <b>picasso update
 """
 
 // ---------- the window ----------
+/// A web view that lets the window be dragged from empty page space, like any Mac app.
+final class DragWebView: WKWebView {
+    var canDrag = false
+    override func mouseDown(with event: NSEvent) {
+        if canDrag && event.clickCount == 1 { window?.performDrag(with: event); return }
+        super.mouseDown(with: event)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
@@ -134,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         cfg.applicationNameForUserAgent = "PicassoApp"
         cfg.userContentController.add(self, name: "haptic")
         cfg.userContentController.add(self, name: "drag")
-        web = WKWebView(frame: .zero, configuration: cfg)
+        web = DragWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = self
         web.autoresizingMask = [.width, .height]
 
@@ -221,8 +230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     /// The page asks for a small trackpad tap (hovering a site, a search match).
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "drag" {  // the page's empty background was pressed: move the window like any Mac app
-            if let ev = NSApp.currentEvent, ev.type == .leftMouseDown { window.performDrag(with: ev) }
+        if message.name == "drag" {  // the pointer is over empty page space (1) or over something clickable (0)
+            (web as? DragWebView)?.canDrag = (message.body as? Int ?? 0) == 1
             return
         }
         if message.name == "haptic" {
