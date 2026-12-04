@@ -1071,9 +1071,14 @@ function openAdmin(n){api("/api/open",{name:n,where:"admin"});toast("Opening "+n
 
 /* in the Mac window: press and drag any empty part of the page to move the window. The page only tells the app whether the pointer is over empty space; the app does the moving. */
 (function(){var last=-1,mh=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.drag;if(!mh)return;
+  var SEL="button,a,input,textarea,select,label,[data-act],.glass,.dlg,.log,.toast,.plug,svg.tp,#tulip";
+  function empty(t){return !(t&&t.closest&&t.closest(SEL));}
   function flag(v){if(v!==last){last=v;mh.postMessage(v);}}
-  document.addEventListener("mousemove",function(e){var t=e.target;flag(t&&t.closest&&t.closest("button,a,input,textarea,select,label,[data-act],.glass,.dlg,.log,.toast,.plug,svg.tp,#tulip")?0:1);},true);
+  document.addEventListener("mousemove",function(e){flag(empty(e.target)?1:0);},true);
+  document.addEventListener("mouseover",function(e){flag(empty(e.target)?1:0);},true);
   document.addEventListener("mouseleave",function(){flag(0);});
+  /* a press that arrives before the hover report: ask the app to start the drag anyway */
+  document.addEventListener("mousedown",function(e){if(e.button===0&&empty(e.target)){last=1;mh.postMessage(2);}},true);
 })();
 document.addEventListener("click",function(e){
   var fr=e.target.closest&&e.target.closest("#cnrow");

@@ -118,9 +118,16 @@ Trying again in a moment. If this stays, open Terminal and run <b>picasso update
 /// A web view that lets the window be dragged from empty page space, like any Mac app.
 final class DragWebView: WKWebView {
     var canDrag = false
+    var lastDown: NSEvent?
     override func mouseDown(with event: NSEvent) {
+        lastDown = event
         if canDrag && event.clickCount == 1 { window?.performDrag(with: event); return }
         super.mouseDown(with: event)
+    }
+    /// The page saw the press land on empty space after all (its hover report was late): start the drag now, if the button is still down.
+    func dragNow() {
+        guard let ev = lastDown, ev.clickCount == 1, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+        window?.performDrag(with: ev)
     }
 }
 
@@ -231,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     /// The page asks for a small trackpad tap (hovering a site, a search match).
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "drag" {  // the pointer is over empty page space (1) or over something clickable (0)
-            (web as? DragWebView)?.canDrag = (message.body as? Int ?? 0) == 1
+            let v = message.body as? Int ?? 0
+            if v == 2 { (web as? DragWebView)?.dragNow() } else { (web as? DragWebView)?.canDrag = v == 1 }
             return
         }
         if message.name == "haptic" {
