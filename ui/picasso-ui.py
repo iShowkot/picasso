@@ -79,6 +79,47 @@ def run(cmd, timeout=15, env=None):
         return 1, str(e)
 
 
+PREFS_PATH = os.path.join(PH, "ui-prefs.json")
+
+
+def load_prefs():
+    try:
+        with open(PREFS_PATH, "r") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_tulip_pref(t):
+    """Remember how often the user wants tulips (numbers only, clamped)."""
+    def num(v, lo, hi, dflt):
+        try:
+            return max(lo, min(hi, float(v)))
+        except (TypeError, ValueError):
+            return dflt
+    d = load_prefs()
+    d["tulip"] = {"f": num(t.get("f"), 0.25, 4, 1), "bias": num(t.get("bias"), -5, 5, 0), "ign": num(t.get("ign"), 0, 9, 0)}
+    try:
+        os.makedirs(PH, exist_ok=True)
+        with open(PREFS_PATH, "w") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def first_name():
+    try:
+        import pwd
+        full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+        name = full.split()[0] if full else ""
+    except Exception:  # noqa
+        name = ""
+    if not name:
+        name = os.environ.get("USER", "") or "friend"
+    return name[:1].upper() + name[1:]
+
+
 LATEST = {"v": ""}
 
 
@@ -460,7 +501,8 @@ def state_json():
             jobs["rise"] = rise = None
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "tool": tool.to_json() if tool else None,
-               "domains": {"needed": domains_needed()}, "latest": newer_version()}
+               "domains": {"needed": domains_needed()}, "latest": newer_version(),
+               "user": first_name(), "prefs": load_prefs()}
     return out
 
 
@@ -712,6 +754,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     url += "/?picasso_login=" + s["token"]
             return self._send(200, {"ok": open_url(url)})
+        if path == "/api/prefs":
+            if isinstance(body.get("tulip"), dict):
+                save_tulip_pref(body["tulip"])
+            return self._send(200, {"ok": True})
         if path == "/api/dismiss":
             with state_lock:
                 for k in ("rise", "tool"):
