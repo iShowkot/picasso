@@ -93,6 +93,7 @@ button svg{width:18px;height:18px}
 .veil{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;animation:veilin .25s ease both}
 @keyframes veilin{from{opacity:0}to{opacity:1}}
 @keyframes dlgin{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.veil.still,.veil.still .dlg:not([style*="wredfade"]){animation:none}
 .dlg{position:relative;width:540px;max-width:100%;max-height:calc(100vh - 40px);overflow-y:auto;border-radius:36px;padding:32px;display:flex;flex-direction:column;gap:22px;animation:dlgin .3s cubic-bezier(.2,.7,.2,1) both}
 .dlg::-webkit-scrollbar{width:0}
 .row-top{display:flex;align-items:center;justify-content:space-between}
@@ -699,10 +700,12 @@ function renderLive(){
 }
 
 /* ---------- modal host ---------- */
+var shownDetail=null;
 function renderModal(){
   var m=activeModal(), host_=$("modal"), key;
-  if(!m){sigModal="";if(host_.innerHTML)host_.innerHTML="";return;}
-  if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied]);if(key!==sigModal){sigModal=key;host_.innerHTML=detailHTML(s);focusFirst();}return;}
+  if(!m){sigModal="";shownDetail=null;if(host_.innerHTML)host_.innerHTML="";return;}
+  if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied]);if(key!==sigModal){var again=shownDetail===s.name&&host_.firstChild;sigModal=key;shownDetail=s.name;var hh=detailHTML(s);if(again)hh=hh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh;if(!again)focusFirst();}return;}
+  if(m!=="detail")shownDetail=null;
   if(m==="create"){if(sigModal!=="create"){sigModal="create";host_.innerHTML=createHTML();initCreate();}return;}
   if(m==="help"){if(sigModal!=="help"){sigModal="help";host_.innerHTML=helpHTML();}return;}
   if(m==="health"){var t=S.tool;key="health|"+JSON.stringify([ui.health,t&&[t.id,t.status,t.pct,t.label,t.note],ui.report]);if(key!==sigModal){sigModal=key;host_.innerHTML=healthHTML();}return;}
