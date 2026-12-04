@@ -238,6 +238,7 @@ button svg{width:18px;height:18px}
 /* ---------- empty / gate / banner / search ---------- */
 .center{max-width:420px;margin:12vh auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:44px 36px 40px;border-radius:36px}.center .big{margin-top:10px}
 .center{position:relative}
+.center.prep{max-width:560px;margin-top:10vh}.center.prep .pgx{width:100%}.prephint{font-size:13px!important;margin-top:-2px}
 .center::before,.center::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;border:1px solid transparent}
 .center::before{border-color:rgba(190,255,130,.26);box-shadow:0 0 26px rgba(190,255,130,.09),inset 0 0 22px rgba(190,255,130,.04);animation:cglow 7s ease-in-out infinite}
 .center::after{border-color:rgba(150,130,255,.30);box-shadow:0 0 30px rgba(150,130,255,.10),inset 0 0 22px rgba(120,170,255,.05);animation:cglow 7s ease-in-out infinite reverse}
@@ -493,6 +494,7 @@ var M = {docker:"running", mac:true, healthOk:true, tool:null, rise:null, domain
   var q=location.search.replace("?","");
   if(q.indexOf("demo=empty")>=0)M.sites=[];
   if(q.indexOf("demo=gate")>=0)M.docker="off";
+  if(q.indexOf("demo=prep")>=0){M.sites=[];M.prep=1;M.docker="off";}
   if(q.indexOf("demo=banner")>=0)M.domains.needed=true;
   if(q.indexOf("demo=fail")>=0)M.failNext=true;
   if(q.indexOf("demo=sick")>=0)M.healthOk=false;
@@ -511,7 +513,8 @@ function mockTick(){
       else{r.status="ok";r.pct=100;r.label="Ready";r.warnings=["Plugin 'x' could not be activated."];r.result={products:["12"],orders:["24"]};}
     }
   }
-  if(M.tool&&M.tool.status==="running"){var e=(Date.now()-M.tool.t0)/1000;M.tool.pct=Math.min(99,Math.round(e/3*100));M.tool.label=e<1.5?"Checking Docker":"Making sites restart by themselves";if(e>=3){M.tool.status="ok";M.tool.pct=100;M.tool.note="You already have the newest picasso";M.healthOk=true;}}
+  if(M.tool&&M.tool.status==="running"&&M.tool.prep){var pe=(Date.now()-M.tool.t0)/1000;M.tool.pct=Math.min(99,Math.round(pe/14*100));M.tool.label=pe<3?"Setting up Docker":"Downloading everything sites are made of";if(pe>2)M.docker="running";if(pe>=14){M.tool.status="ok";M.tool.pct=100;M.prep=0;}}
+  else if(M.tool&&M.tool.status==="running"){var e=(Date.now()-M.tool.t0)/1000;M.tool.pct=Math.min(99,Math.round(e/3*100));M.tool.label=e<1.5?"Checking Docker":"Making sites restart by themselves";if(e>=3){M.tool.status="ok";M.tool.pct=100;M.tool.note="You already have the newest picasso";M.healthOk=true;}}
 }
 function mockApi(path,body){
   mockTick();
@@ -521,7 +524,7 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},prep:{needed:!!M.prep},queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
@@ -541,6 +544,7 @@ function mockApi(path,body){
     case "/api/open": return done({ok:true});
     case "/api/docker/start": setTimeout(function(){M.docker="running";},2000);return done({ok:true});
     case "/api/check": return done({ok:true,latest:location.search.indexOf("demo=update")>=0?"9.9.9":""});
+    case "/api/prepare": M.tool={id:"p"+Date.now(),kind:"prepare",name:"prepare",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now(),prep:1};return done({ok:true});
     case "/api/fix": case "/api/update": M.tool={id:"t"+Date.now(),kind:path.indexOf("fix")>0?"fix":"update",name:"x",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now()};return done({ok:true});
     case "/api/domains/setup": M.domains.needed=false;return done({ok:true,message:"Done"});
     case "/api/domains/skip": M.domains.needed=false;return done({ok:true});
@@ -575,6 +579,7 @@ function poll(){
     var now=Date.now();
     Object.keys(ui.pending).forEach(function(n){var x=site(n);if(!x||x.busy||now-ui.pending[n].t>3500)delete ui.pending[n];});
     Object.keys(burns).forEach(function(n){var x=site(n);if(!x||(!x.busy&&now-burns[n].t>6000))delete burns[n];});
+    if(s.prep&&s.prep.needed&&!s.sites.length&&!(s.tool&&s.tool.status==="running")&&!ui.prepAsked&&!(s.tool&&s.tool.kind==="prepare"&&s.tool.status==="fail")){ui.prepAsked=true;api("/api/prepare",{}).then(function(){refreshSoon();});}
     transitions();render();
   }).catch(function(){fails++;if(fails>=4&&!(ui.restarting&&Date.now()-ui.restarting<25000))$("lost").classList.add("show");}).then(schedule);
 }
@@ -702,7 +707,7 @@ function renderUpdate(){
 
 /* ---------- header ---------- */
 function renderHeader(){
-  var off=S.docker!=="running";
+  var off=S.docker!=="running"||!!(S.prep&&S.prep.needed&&!S.sites.length);
   var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':S.latest?'<i class="dotalert upd"></i>':'')+'Health</button>'+
     '<button class="wbtn" data-act="new"'+(off?' disabled':'')+'>+ Add</button>';
   if(html!==sigHdr){sigHdr=html;$("hdr").innerHTML=html;}
@@ -712,6 +717,14 @@ function renderHeader(){
 function matches(s){return !ui.q||s.name.toLowerCase().indexOf(ui.q.toLowerCase())>-1;}
 function renderMain(){
   var main=$("main"), key;
+  var pt=S.tool&&S.tool.kind==="prepare"?S.tool:null;
+  if(S.prep&&S.prep.needed&&!S.sites.length){
+    var pf=pt&&pt.status==="fail";
+    key="prep|"+(pf?"f"+pt.error:"r")+"|"+(S.docker!=="running"&&pt&&pt.pct>5?"d":"");
+    if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=prepHTML(pt,pf);ui.fact=Math.floor(Math.random()*FACTS.length);}
+    if(!pf)updateRun(pt||{pct:0,label:"Starting"});
+    return;
+  }
   if(S.docker!=="running"){key="gate|"+S.docker+ui.gateWait;if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=gateHTML();}return;}
   key=JSON.stringify([S.sites.map(function(s){return [s.name,s.type,s.url,s.awake,effBusy(s),s.error,!!ui.lit[s.name],gone(s)];}),S.domains,ui.skipBusy,ui.domainMsg,ui.q]);
   if(key===sigHome)return;sigHome=key;
@@ -754,6 +767,13 @@ function cardInner(s,i){
   var hint=asleep?"Asleep. Double-click to start it":"Open details";
   return '<button class="glass card'+(asleep?' asleep':'')+(dim?' dim':'')+'" data-act="card" data-name="'+esc(s.name)+'" title="'+hint+'" aria-label="'+esc(s.name)+(asleep?", asleep":", awake")+'" style="height:'+h+'px;padding:0 '+pad+'px;gap:'+gap+'px'+(hit?';animation:hap .24s cubic-bezier(.2,.8,.3,1)':'')+'">'+spans+
     '<span class="cdot" aria-hidden="true" style="width:'+ds+'px;height:'+ds+'px;background:'+dot+';box-shadow:'+glow+';animation:'+anim+'"></span><span style="font-size:'+fs+'px;font-weight:'+(big?500:400)+';letter-spacing:-.015em">'+esc(s.name)+'</span></button>';
+}
+function prepHTML(t,failed){
+  if(failed)return '<div class="glass center prep"><h2>Setup stopped</h2><p>'+esc(t.error||"Something went wrong.")+'</p><button class="wbtn big" data-act="prep-go">Try again</button></div>';
+  var hint=S.docker!=="running"&&t&&t.pct>5?'<p class="prephint">Docker may ask you to accept its terms. Say yes once and picasso carries on.</p>':'';
+  return '<div class="glass center prep"><h2>Getting picasso ready</h2><p>One time only. It downloads what it needs by itself.</p>'+
+    '<div class="didyou" style="font-size:13px;color:var(--text2);margin:14px 0 -4px">Did you know?</div><h2 id="rtitle" style="font-size:26px;line-height:1.2;min-height:32px;white-space:nowrap;overflow:hidden;max-width:100%"></h2>'+
+    '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="align-self:stretch;display:flex"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div>'+hint+'</div>';
 }
 function gateHTML(){
   if(S.docker==="missing")return '<div class="glass center"><h2>Docker isn’t installed</h2><p>Picasso uses Docker Desktop to run sites. It’s free. Install it, open it once, then come back here.</p><button class="wbtn big" data-act="docker-get">Get Docker Desktop</button></div>';
@@ -947,7 +967,7 @@ function updateRun(r){
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
   var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;}
 }
-setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
+setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);else if(S&&S.prep&&S.prep.needed&&S.tool&&S.tool.kind==="prepare")updateRun(S.tool);},9000);
 
 /* ---------- health ---------- */
 function helpHTML(){
@@ -1046,6 +1066,7 @@ document.addEventListener("click",function(e){
       api("/api/domains/setup",{}).then(function(r){ui.skipBusy=false;ui.domainMsg=r.ok?"":r.message;if(r.ok)toast("Friendly addresses are on");sigHome="";refreshSoon();});break;
     case "domains-skip":api("/api/domains/skip",{}).then(function(){ui.domainMsg="";sigHome="";refreshSoon();});break;
     case "domains-unskip":api("/api/domains/unskip",{}).then(function(){ui.health=null;sigModal="";loadHealth();refreshSoon();});break;
+    case "prep-go":ui.prepAsked=true;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
     case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;
     case "rise-hide":ui.riseHidden=S.rise&&S.rise.id;ui.stopAsk=false;sigModal="";render();break;

@@ -20,5 +20,4 @@ else
   mkdir -p "$src/ui"
   for f in picasso-ui.py index.html Picasso.swift; do curl -fsSL "$RAW/ui/$f" -o "$src/ui/$f" || echo "Note: couldn't download ui/$f — picasso ui won't work until you run: picasso update"; done
 fi
-command -v docker >/dev/null 2>&1 || echo "Note: Docker not found — picasso will offer to install it the first time you run: picasso rise ..."
 bash "$src/picasso" install

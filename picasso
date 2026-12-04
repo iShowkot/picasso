@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.56"
+VERSION="1.9.57"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -300,7 +300,7 @@ install_docker() {
   ui_pause
   note "Docker isn't installed, so picasso is installing it now (one time only)..."
   if [ "$(uname)" = Darwin ]; then
-    if command -v brew >/dev/null 2>&1; then
+    if [ -t 0 ] && command -v brew >/dev/null 2>&1; then
       note "Installing Docker Desktop with Homebrew..."
       brew install --cask docker || die "Homebrew couldn't install Docker."
     else
@@ -310,7 +310,10 @@ install_docker() {
       curl -fL --progress-bar -o "$dmg" "https://desktop.docker.com/mac/main/$arch/Docker.dmg" || die "Download failed."
       mkdir -p "$mnt"; hdiutil attach -nobrowse -quiet -mountpoint "$mnt" "$dmg" || die "Couldn't open the Docker download."
       note "Copying Docker to Applications (may ask for your Mac password)..."
-      cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || sudo cp -R "$mnt/Docker.app" /Applications/ || die "Couldn't copy Docker.app."
+      if [ -t 0 ]; then cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || sudo cp -R "$mnt/Docker.app" /Applications/ || die "Couldn't copy Docker.app."
+      else  # run from the window: nobody can type a password, so use the folder this user can always write to
+        mkdir -p "$HOME/Applications"; { cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || cp -R "$mnt/Docker.app" "$HOME/Applications/"; } || die "Couldn't copy Docker.app."
+      fi
       hdiutil detach -quiet "$mnt"; rm -f "$dmg"
     fi
     echo "! First launch: Docker Desktop will ask you to accept its terms and allow its helper (Mac password). Do that once, then picasso carries on."
@@ -325,12 +328,12 @@ install_docker() {
 }
 
 ensure_docker() {
-  if ! command -v docker >/dev/null 2>&1 && [ ! -d /Applications/Docker.app ]; then install_docker; fi
-  command -v docker >/dev/null 2>&1 || export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
+  if ! command -v docker >/dev/null 2>&1 && [ ! -d /Applications/Docker.app ] && [ ! -d "$HOME/Applications/Docker.app" ]; then install_docker; fi
+  command -v docker >/dev/null 2>&1 || export PATH="/Applications/Docker.app/Contents/Resources/bin:$HOME/Applications/Docker.app/Contents/Resources/bin:$PATH"
   command -v docker >/dev/null 2>&1 || die "Docker still isn't available. Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker info >/dev/null 2>&1 && return 0
   note "Docker isn't running — waking it up..."
-  if [ "$(uname)" = Darwin ]; then open -a Docker 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
+  if [ "$(uname)" = Darwin ]; then open -a Docker 2>/dev/null || open "$HOME/Applications/Docker.app" 2>/dev/null || die "Can't open Docker Desktop. Start it manually."
   else die "Docker isn't running. Start it (e.g. sudo systemctl start docker) and retry."; fi
   local i=0
   until docker info >/dev/null 2>&1; do
@@ -1757,6 +1760,31 @@ ui_stop() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -f "$PICASSO_HOME/ui.json"; echo "  picasso's window server stopped."
 }
 
+
+# ---------- prepare: the one-time setup the window shows on first launch (Docker + the images every site uses) ----------
+PREP_MARK="$PICASSO_HOME/prepared"
+cmd_prepare() {
+  local img ok=0 n=0 total=4 p pids=() imgs=(joomla:apache wordpress:latest wordpress:cli mariadb:11)
+  ui_begin "Getting picasso ready" 20 prepare
+  ui_step "Setting up Docker" 6
+  ensure_docker
+  ui_step "Downloading everything sites are made of" 14
+  for img in "${imgs[@]}"; do
+    if docker image inspect "$img" >/dev/null 2>&1; then n=$((n + 1)); continue; fi
+    ( docker pull -q "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null 2>&1 ) & pids+=($!)
+  done
+  local left=${#pids[@]} t=0
+  while [ $left -gt 0 ]; do
+    left=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && left=$((left + 1)); done
+    ui_progress $((total - left)) "$total"; [ $left -gt 0 ] && sleep 1
+    t=$((t + 1)); [ $t -gt 1800 ] && break
+  done
+  for img in "${imgs[@]}"; do docker image inspect "$img" >/dev/null 2>&1 || { echo "!! Couldn't download $img. Check your internet connection."; ok=1; }; done
+  [ $ok = 0 ] || { ui_end fail; die "Setup didn't finish: a download failed. Run it again from the window."; }
+  date +%s > "$PREP_MARK"
+  ui_end ok "Ready"
+}
+
 # ---------- preset ----------
 cmd_preset() {
   mkdir -p "$PRESETS"
@@ -1791,7 +1819,13 @@ cmd_install() {
     fi
   done
   [ -n "${old_v:-}" ] && [ "$old_v" != "$VERSION" ] && echo "✓ Updated picasso $old_v -> $VERSION"
-  echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc or ~/.bashrc), then try:  picasso roll"
+  if [ -z "${old_v:-}" ] && [ -z "${PICASSO_NO_OPEN:-}" ]; then
+    echo "✓ picasso installed. Opening it now — it gets everything ready by itself."
+    echo "  (Later, in a new Terminal tab: picasso ui — or Launchpad → Picasso.)"
+    bash "$PICASSO_HOME/picasso" ui || echo "  Couldn't open the window. Open a NEW Terminal tab and run: picasso ui"
+  else
+    echo "✓ picasso installed. Open a NEW Terminal tab (or run: source ~/.zshrc or ~/.bashrc), then try:  picasso roll"
+  fi
 }
 
 cmd_guide() {
@@ -1854,6 +1888,7 @@ case "$cmd" in
   stock)   cmd_stock "$@" ;;
   doctor)  cmd_doctor ;;
   fix)     cmd_fix ;;
+  prepare) cmd_prepare ;;
   products) cmd_products ;;
   ui|window) cmd_ui "$@" ;;
   install) cmd_install ;;

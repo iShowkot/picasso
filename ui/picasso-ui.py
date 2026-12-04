@@ -27,6 +27,7 @@ LOGS = os.path.join(PH, "logs")
 UI_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(UI_DIR, "index.html")
 SKIP_FLAG = os.path.join(PH, "ui-no-domains")
+PREP_MARK = os.path.join(PH, "prepared")
 IS_MAC = sys.platform == "darwin"
 DOMAIN = os.environ.get("PICASSO_DOMAIN", "picasso")
 DNS_PORT = "53535"
@@ -505,7 +506,7 @@ def state_json():
             jobs["rise"] = rise = None
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "queue": [q["name"] for q in rise_queue], "tool": tool.to_json() if tool else None,
-               "domains": {"needed": domains_needed()}, "latest": newer_version(),
+               "domains": {"needed": domains_needed()}, "latest": newer_version(), "prep": {"needed": (not os.path.exists(PREP_MARK)) and not sites},
                "user": first_name(), "prefs": load_prefs()}
     return out
 
@@ -654,7 +655,7 @@ def start_tool(kind):
         cur = jobs["tool"]
         if cur and cur.status == "running":
             return 409, {"error": "Picasso is busy."}
-        cmd = [BIN, {"fix": "fix", "update": "update"}[kind]]
+        cmd = [BIN, {"fix": "fix", "update": "update", "prepare": "prepare"}[kind]]
         job = Job(kind, kind, cmd)
         jobs["tool"] = job
     threading.Thread(target=run_tool, args=(job,), daemon=True).start()
@@ -844,6 +845,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/check":
             check_latest()
             return self._send(200, {"ok": True, "latest": newer_version()})
+        if path == "/api/prepare":
+            code, out = start_tool("prepare")
+            return self._send(code, out)
         if path == "/api/update":
             code, out = start_tool("update")
             return self._send(code, out)
