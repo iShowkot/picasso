@@ -493,6 +493,7 @@ var S=null, ui={modal:null,detail:null,newOpts:null,health:null,report:null,show
   q:"",skipBusy:false,domainMsg:"",lit:{},pending:{},gateWait:false,healthHint:false,fact:0},
   sigHome="", sigModal="", sigHdr="", lastVersion=null, fails=0, products=null, timer=null, prevBusy={};
 function site(n){return S&&S.sites.filter(function(s){return s.name===n;})[0];}
+function gone(s){var p=ui.pending[s.name];return !!(p&&p.kind==="burning"&&Date.now()-p.t>1650);}
 function effBusy(s){var p=ui.pending[s.name];return s.busy||(p&&p.kind)||null;}
 function host(s){return s.url.replace(/^http:\/\//,"");}
 
@@ -640,19 +641,20 @@ function matches(s){return !ui.q||s.name.toLowerCase().indexOf(ui.q.toLowerCase(
 function renderMain(){
   var main=$("main"), key;
   if(S.docker!=="running"){key="gate|"+S.docker+ui.gateWait;if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=gateHTML();}return;}
-  key=JSON.stringify([S.sites.map(function(s){return [s.name,s.type,s.url,s.awake,effBusy(s),s.error,!!ui.lit[s.name]];}),S.domains,ui.skipBusy,ui.domainMsg,ui.q]);
+  key=JSON.stringify([S.sites.map(function(s){return [s.name,s.type,s.url,s.awake,effBusy(s),s.error,!!ui.lit[s.name],gone(s)];}),S.domains,ui.skipBusy,ui.domainMsg,ui.q]);
   if(key===sigHome)return;sigHome=key;
   var h="";
   if(S.domains.needed){
     h+='<div class="glass banner"><span><b>Nicer addresses?</b> Sites can open at <b>blog.picasso</b> instead of localhost:8081. Your Mac asks for its password once.'+(ui.domainMsg?'<br><span style="color:#FFC46B">'+esc(ui.domainMsg)+'</span>':'')+'</span>'+
        '<button class="wbtn" style="height:38px;padding:0 18px;font-size:14px" data-act="domains-setup"'+(ui.skipBusy?' disabled':'')+'>Set it up</button><button class="link" data-act="domains-skip">Not now</button></div>';
   }
-  if(!S.sites.length){
+  var shown=S.sites.filter(function(s){return !gone(s);});
+  if(!shown.length){
     ui.layoutKey=null;
     main.innerHTML=h+'<div class="glass center"><h2>No sites yet</h2><p>Make a throwaway Joomla or WordPress site in a few clicks. It lives on this Mac and goes away when you delete it.</p><button class="wbtn big" data-act="new">Create your first site</button></div>';
     return;
   }
-  var list=S.sites.slice().sort(function(a,b){return a.name<b.name?-1:1;});
+  var list=shown.slice().sort(function(a,b){return a.name<b.name?-1:1;});
   var layoutKey=JSON.stringify([list.map(function(s){return s.name;}),S.domains,ui.skipBusy,ui.domainMsg]);
   var fld=main.querySelector(".field");
   if(fld&&layoutKey===ui.layoutKey){  // same sites in the same places: change only the cards that changed, so nothing jumps
@@ -923,6 +925,7 @@ function doWake(n){var s=site(n);if(!s||effBusy(s))return;prime();ui.pending[n]=
 function doSleep(n){var s=site(n);if(!s||effBusy(s))return;prime();beepSleep();ui.pending[n]={kind:"sleeping",t:Date.now()};sigHome="";sigModal="";render();
   api("/api/sleep",{name:n}).then(function(r){if(!r._ok){delete ui.pending[n];toast(r.error||"Didn’t work.");sigHome="";sigModal="";render();}refreshSoon();});}
 function doBurn(n){prime();beepLow();ui.confirmDel=false;ui.pending[n]={kind:"burning",t:Date.now()};sigHome="";sigModal="";render();
+  setTimeout(function(){if(ui.pending[n]&&ui.pending[n].kind==="burning"){if(ui.detail===n&&ui.modal==="detail")closeModal();sigHome="";render();}},1700);
   api("/api/burn",{name:n}).then(function(r){if(!r._ok){delete ui.pending[n];toast(r.error||"Didn’t work.");sigHome="";sigModal="";render();}refreshSoon();});}
 function openSite(n){var s=site(n);api("/api/open",{name:n,where:"site"});toast((s?host(s):n)+" opened in your browser");}
 function openAdmin(n){api("/api/open",{name:n,where:"admin"});toast("Opening "+n+" and signing you in…");}
