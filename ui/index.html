@@ -232,6 +232,7 @@ body.app .search{top:110px}
   <main id="main"></main>
 </div>
 <div id="search"></div>
+<canvas id="trail" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9"></canvas>
 <div id="modal"></div>
 <div class="glass updcard" id="upd" hidden></div>
 <button class="glass helpbtn" data-act="help" aria-label="Help and guide" title="Help">?</button>
@@ -270,6 +271,29 @@ document.addEventListener("mouseover",function(e){
   var c=e.target.closest&&e.target.closest(".card");
   if(c&&!(e.relatedTarget&&c.contains(e.relatedTarget)))haptic(2);
 });
+(function(){  // a very faint trail follows the pointer, and fades in under a second
+  if(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  var cv=document.getElementById("trail"),cx=cv.getContext("2d"),pts=[],run=false,dpr=1;
+  function fit(){dpr=Math.min(2,window.devicePixelRatio||1);cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;}
+  fit();window.addEventListener("resize",fit);
+  function frame(){
+    var now=performance.now();cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,innerWidth,innerHeight);
+    while(pts.length&&now-pts[0].t>650)pts.shift();
+    cx.lineCap="round";
+    for(var i=1;i<pts.length;i++){
+      var a=1-(now-pts[i].t)/650;
+      cx.strokeStyle="rgba(255,255,255,"+(0.16*a*a).toFixed(3)+")";cx.lineWidth=1+3*a;
+      cx.beginPath();cx.moveTo(pts[i-1].x,pts[i-1].y);cx.lineTo(pts[i].x,pts[i].y);cx.stroke();
+    }
+    if(pts.length)requestAnimationFrame(frame);else run=false;
+  }
+  document.addEventListener("mousemove",function(e){
+    if(document.documentElement.classList.contains("resizing")||ui.modal||(S&&S.rise&&ui.riseHidden!==S.rise.id))return;
+    var l=pts[pts.length-1];if(l&&Math.abs(e.clientX-l.x)+Math.abs(e.clientY-l.y)<3)return;
+    pts.push({x:e.clientX,y:e.clientY,t:performance.now()});
+    if(!run){run=true;requestAnimationFrame(frame);}
+  },{passive:true});
+})();
 (function(){  // a light tick while the pointer travels across a card, one every 28px of movement
   var lx=0,ly=0,lt=0;
   document.addEventListener("mousemove",function(e){
