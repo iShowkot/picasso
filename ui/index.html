@@ -145,6 +145,16 @@ button svg{width:18px;height:18px}
 .seg b::after{content:"";position:absolute;right:0;top:0;bottom:0;width:min(46px,100%);border-radius:99px;background:radial-gradient(ellipse at 85% 50%,rgba(255,255,230,.95),rgba(255,255,200,.45) 45%,transparent 75%);opacity:0;transition:opacity .5s}
 .seg.cur b::after{opacity:1}
 @media (prefers-reduced-motion:reduce){.seg b{transition:none}}
+.pgx{position:relative;align-self:stretch;height:46px;border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 1px 3px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.05)}
+.pgx .pl{position:absolute;top:0;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:15px;font-weight:500;color:#fff;white-space:nowrap}
+.pgx .pl span:last-child{font-variant-numeric:tabular-nums;opacity:.8}
+.pgx .pf{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:linear-gradient(90deg,#E4F58A,#B5E04F 55%,#8FCB3D);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(70,120,10,.35);transition:width .7s cubic-bezier(.3,.7,.2,1),box-shadow .7s}
+.pgx.cur .pf{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 4px rgba(70,120,10,.3),0 0 18px rgba(190,255,80,.5),0 0 5px rgba(210,255,120,.8)}
+.pgx .pclip{position:absolute;inset:0;border-radius:99px;overflow:hidden}
+.pgx .pclip .pl{right:auto;width:var(--pw,460px);color:#1b2a07}
+.pgx .pf::after{content:"";position:absolute;right:0;top:0;bottom:0;width:min(56px,100%);border-radius:99px;background:radial-gradient(ellipse at 85% 50%,rgba(255,255,230,.9),rgba(255,255,200,.4) 45%,transparent 75%);opacity:0;transition:opacity .5s;pointer-events:none}
+.pgx.cur .pf::after{opacity:1}
+@media (prefers-reduced-motion:reduce){.pgx .pf{transition:none}}
 .prog-bot{font-size:13px;color:var(--text2);font-variant-numeric:tabular-nums}
 .bar{position:relative;min-height:76px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--glassLine);overflow:hidden}
 .pbar{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,.34));transition:width .6s linear;overflow:hidden;box-shadow:inset -2px 0 0 rgba(255,255,255,.75),4px 0 22px rgba(255,255,255,.35)}
@@ -878,7 +888,7 @@ function riseHTML(r,kind){
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
       '<div class="didyou" style="font-size:13px;color:var(--text2);margin:6px 0 -4px">Did you know?</div>'+'<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
-      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="prog-top"><span class="prog-l" id="rfact">Starting</span><span class="prog-pc" id="rpc">0%</span></div><div class="segs" id="rsegs"></div><div class="prog-bot" id="rstep"></div></div>'+
+      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span id="rfact">Starting</span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span id="rfact2">Starting</span><span id="rpc2">0%</span></div></div></div></div><div class="prog-bot" id="rstep"></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
   }
   if(kind==="ok"){
@@ -903,13 +913,12 @@ function riseHTML(r,kind){
 function updateRun(r){
   var f=$("rsegs"); if(!f)return;
   $("rbar").setAttribute("aria-valuenow",r.pct);
-  var n=1;
-  if(f.children.length!==n){f.innerHTML=new Array(n+1).join('<i class="seg"><b></b></i>');}
-  for(var i=0;i<n;i++){var fr=Math.max(0,Math.min(1,(r.pct/100-i/n)*n));f.children[i].firstChild.style.width=(fr*100)+"%";f.children[i].className="seg"+(fr>0&&fr<1?" cur":"");}
-  $("rpc").textContent=r.pct+"%";
+  f.style.setProperty("--pw",f.clientWidth+"px");
+  $("rfill").style.width=r.pct+"%";f.className="pgx"+(r.pct>0&&r.pct<100?" cur":"");
+  $("rpc").textContent=r.pct+"%";$("rpc2").textContent=r.pct+"%";
   $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
-  var pl=$("rfact");if(pl)pl.textContent=shortLabel(r.label);
+  var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;}
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
 
