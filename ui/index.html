@@ -62,7 +62,8 @@ button svg{width:18px;height:18px}
 /* ---------- floating cards ---------- */
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes hap{0%{scale:1}35%{scale:1.05}100%{scale:1}}
-.field{display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:22px 20px;min-height:100%;max-width:1100px;margin:0 auto;padding:30px 0}
+.field{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:22px;min-height:100%;max-width:1100px;margin:0 auto;padding:30px 0}
+.frow{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 20px}
 .float{animation:bob var(--dur) ease-in-out var(--delay) infinite}
 .card{position:relative;overflow:hidden;display:flex;align-items:center;text-align:left;border-radius:999px;white-space:nowrap;transition:filter .5s,opacity .5s,background .2s,transform .35s cubic-bezier(.2,.7,.2,1),border-color .3s}
 .card::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.20) 50%,transparent 70%);transform:translateX(-130%);pointer-events:none}
@@ -235,6 +236,14 @@ var I = {
 /* ---------- helpers ---------- */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function $(id){return document.getElementById(id);}
+function rowSizes(n){  // a balanced arrangement: 1, 2, 2+1, 2+2, 3+2, 3+3, 4+3, 4+4, 3+3+3 ...
+  if(n<=2)return [n];
+  if(n===3)return [2,1];
+  if(n===4)return [2,2];
+  var r=Math.ceil(n/4),b=Math.floor(n/r),x=n%r,a=[];
+  for(var i=0;i<r;i++)a.push(b+(i<x?1:0));
+  return a;
+}
 function shortLabel(l){
   l=String(l||"").replace(/\s*\(.*?\)/g,"").replace(/\s+·.*$/,"").trim();
   if(!l)return "Starting";
@@ -438,7 +447,7 @@ function renderMain(){
   }
   var list=S.sites.slice().sort(function(a,b){var ea=a.awake===false?1:0,eb=b.awake===false?1:0;return ea-eb||(a.name<b.name?-1:1);});
   h+='<div class="field" role="list">';
-  list.forEach(function(s,i){h+=cardHTML(s,i);});
+  var k=0;rowSizes(list.length).forEach(function(c){h+='<div class="frow">';for(var j=0;j<c;j++,k++)h+=cardHTML(list[k],k);h+='</div>';});
   main.innerHTML=h+'</div>';
 }
 function cardHTML(s,i){
