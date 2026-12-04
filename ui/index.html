@@ -164,6 +164,7 @@ button svg{width:18px;height:18px}
 @keyframes grow{0%{transform:scale(0)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
 @keyframes wither{0%{opacity:1}100%{opacity:0;transform:scale(.92)}}
 @keyframes sway{0%,100%{transform:rotate(-2.5deg)}50%{transform:rotate(2.5deg)}}
+@keyframes pop{0%{transform:scale(0);opacity:0}100%{transform:scale(1);opacity:1}}
 @keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 #tulip{position:fixed;inset:0;z-index:4;pointer-events:none}
 #tulip svg{position:absolute;overflow:visible;transform-origin:50% 100%}
@@ -541,7 +542,11 @@ var TULIP_SVG='<defs><linearGradient id="tpHi" x1="0" y1="0" x2="1" y2="0"><stop
 var QUOTES=[["Stay hungry. Stay foolish.","Steve Jobs"],["Design is not just what it looks like and feels like. Design is how it works.","Steve Jobs"],["Your time is limited, so don’t waste it living someone else’s life.","Steve Jobs"],["To search means nothing in painting. To find is the thing.","Pablo Picasso"],["I keep on making what I can’t do yet in order to learn to be able to do it.","Vincent van Gogh"],["If you hear a voice within you saying “you are no painter,” then by all means paint, and that voice will be silenced.","Vincent van Gogh"],["I learned that courage was not the absence of fear, but the triumph over it.","Nelson Mandela"],["Education is the most powerful weapon which you can use to change the world.","Nelson Mandela"],["Imagination is more important than knowledge.","Albert Einstein"],["You must not fool yourself — and you are the easiest person to fool.","Richard Feynman"],["Good design is as little design as possible.","Dieter Rams"],["Faith is the bird that feels the light and sings when the dawn is still dark.","Rabindranath Tagore"],["The butterfly counts not months but moments, and has time enough.","Rabindranath Tagore"],["Let your life lightly dance on the edges of Time like dew on the tip of a leaf.","Rabindranath Tagore"],["Chance favours only the prepared mind.","Louis Pasteur"],["The question is not what you look at, but what you see.","Henry David Thoreau"]];
 var TL={f:1,bias:0,ign:0,loaded:false,recent:[],timer:null,cur:null,nextLetter:false};
 var TANCH=[[1030,436],[1122,448],[802,500],[1262,462],[690,468]];  // spots on the rock's edge, in the landscape's own 1280x800 drawing
-function tlLoad(){if(TL.loaded||!S)return;TL.loaded=true;var t=S.prefs&&S.prefs.tulip;if(t){TL.f=t.f||1;TL.bias=t.bias||0;TL.ign=t.ign||0;}tlSchedule(location.search.indexOf("demo=tulip")>=0?700:5000);}
+function tlLoad(){if(TL.loaded||!S)return;TL.loaded=true;var t=S.prefs&&S.prefs.tulip;if(t){TL.f=t.f||1;TL.bias=t.bias||0;TL.ign=t.ign||0;}TL.arrive=true;tlSchedule(1200);}
+document.addEventListener("visibilitychange",function(){  // coming back to the window after a while counts as arriving again
+  if(document.hidden){TL.away=Date.now();return;}
+  if(TL.loaded&&TL.away&&Date.now()-TL.away>10*60*1000){TL.arrive=true;clearTimeout(TL.timer);TL.cur=null;$("tulip").innerHTML="";tlSchedule(1200);}
+});
 function tlSave(){api("/api/prefs",{tulip:{f:TL.f,bias:TL.bias,ign:TL.ign}}).catch(function(){});}
 function tlBusy(){return !S||S.docker!=="running"||!!ui.modal||!!ui.note||document.hidden||!!(S.rise&&ui.riseHidden!==S.rise.id);}
 function tlSchedule(ms){clearTimeout(TL.timer);TL.timer=setTimeout(tlBloom,ms);}
@@ -552,18 +557,19 @@ function tlFree(x,y){  // true when a tulip at x,y would not sit on a card or a 
   return ok;
 }
 function tlBloom(){
-  if(tlBusy()){tlSchedule(8000);return;}
-  var W=innerWidth,H=innerHeight,order=TANCH.slice().sort(function(){return Math.random()-.5;}),pick=null;
+  if(tlBusy()){tlSchedule(TL.arrive?2500:8000);return;}
+  var arrival=!!TL.arrive,W=innerWidth,H=innerHeight,order=TANCH.slice().sort(function(){return Math.random()-.5;}),pick=null;
   var sc=Math.max(W/1280,H/800),ox=(W-1280*sc)/2,oy=(H-800*sc)/2;
   for(var i=0;i<order.length&&!pick;i++){var x=Math.round(ox+order[i][0]*sc),y=Math.round(oy+order[i][1]*sc);if(x>40&&x<W-40&&tlFree(x,y))pick=[x,y];}
-  if(!pick){tlSchedule(10000);return;}
-  var pL=Math.max(.1,Math.min(.85,.35+.14*TL.bias)),letter=TL.nextLetter||Math.random()<pL||location.search.indexOf("demo=tulip")>=0&&!TL.cur&&!TL.shown;
+  if(!pick){tlSchedule(arrival?3000:10000);return;}
+  TL.arrive=false;
+  var pL=Math.max(.1,Math.min(.85,.35+.14*TL.bias)),letter=arrival?TL.bias>-2:(TL.nextLetter||Math.random()<pL);
   TL.nextLetter=false;TL.shown=true;
   var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches,stay=letter?30000:11000,el=$("tulip");
   var cur=TL.cur={opened:false,letter:letter};
   el.className=letter?"letter":"";
-  el.innerHTML='<svg class="tp" width="140" height="170" viewBox="-70 -130 140 150" style="left:'+(pick[0]-70)+'px;top:'+(pick[1]-130)+'px;animation:'+(calm?"none":"grow 2.6s cubic-bezier(.2,.8,.2,1) both")+'"><g transform="scale(.95)">'+TULIP_ROOT+TULIP_SVG+TULIP_BLADES+'</g></svg>'+
-    (letter?'<button class="glass env" data-act="note-open" aria-label="You have a note. Open it" style="left:'+(pick[0]+18)+'px;top:'+(pick[1]-104)+'px"><svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true" style="width:24px;height:18px"><rect x="1" y="1" width="22" height="16" rx="3.5" stroke="#fff" stroke-width="1.6"/><path d="M2 3l10 8 10-8" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i></button>':"");
+  el.innerHTML='<svg class="tp" width="140" height="170" viewBox="-70 -130 140 150" style="left:'+(pick[0]-70)+'px;top:'+(pick[1]-130)+'px;animation:'+(calm?"none":arrival?"grow 4.8s cubic-bezier(.25,.7,.2,1) both":"grow 2.6s cubic-bezier(.2,.8,.2,1) both")+'"><g transform="scale(.95)">'+TULIP_ROOT+TULIP_SVG+TULIP_BLADES+'</g></svg>'+
+    (letter?'<button class="glass env" data-act="note-open" aria-label="You have a note. Open it" style="left:'+(pick[0]+18)+'px;top:'+(pick[1]-104)+'px;animation:'+(calm?"none":"pop .55s cubic-bezier(.2,1.5,.3,1) "+(arrival?"4.4":"2.4")+"s both,nudge 2.6s ease-in-out "+(arrival?"5":"3")+"s infinite")+'"><svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true" style="width:24px;height:18px"><rect x="1" y="1" width="22" height="16" rx="3.5" stroke="#fff" stroke-width="1.6"/><path d="M2 3l10 8 10-8" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i></button>':"");
   setTimeout(function(){var t=el.querySelector(".tp");if(TL.cur===cur&&t&&!calm)t.style.animation="wither 1.8s ease-in both";},stay);
   setTimeout(function(){
     if(TL.cur!==cur)return;
