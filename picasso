@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.59"
+VERSION="1.9.60"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -1785,6 +1785,61 @@ cmd_prepare() {
   ui_end ok "Ready"
 }
 
+# ---------- plugins: what is installed on a site, and which have a newer version (the window's details use this) ----------
+# picasso plugins <name> check            -> looks for newer versions, prints one PLUG_JSON line
+# picasso plugins <name> update <id|all>  -> updates, then prints the PLUG_JSON line again
+# Each item: {"id":..,"name":..,"version":..,"update":".." or ""}   (WordPress: id = plugin folder; Joomla: id = extension id)
+plug_wp() {  # name action [id]
+  local n="$1" act="$2" id="${3:-}" out
+  case "$act" in
+    check) dc "$n" run --rm -T cli wp eval 'delete_site_transient("update_plugins"); wp_update_plugins();' >/dev/null 2>&1 ;;
+    update) if [ "$id" = all ]; then dc "$n" run --rm -T cli wp plugin update --all || return 1
+            else dc "$n" run --rm -T cli wp plugin update "$id" || return 1; fi ;;
+  esac
+  out="$(dc "$n" run --rm -T cli wp plugin list --fields=name,title,version,update_version --format=json 2>/dev/null | tr -d '\r' | grep -a '^\[' | tail -1)"
+  [ -n "$out" ] || { echo "✗ Couldn't read the plugin list."; return 1; }
+  echo "PLUG_JSON $out"
+}
+plug_joomla() {  # name action [id]
+  local n="$1" act="$2" id="${3:-}" pfx sql row url ver xml
+  sql() { dc "$n" exec -T db mariadb -ujoomla -pjoomla joomla -N -e "$1" 2>/dev/null | tr -d '\r'; }
+  pfx="$(sql "SHOW TABLES LIKE '%template_styles'" | sed 's/template_styles$//')"
+  [ -n "$pfx" ] || { echo "✗ Couldn't read this site's database."; return 1; }
+  case "$act" in
+    check) dc "$n" exec -T -u www-data web php cli/joomla.php update:extensions:check >/dev/null 2>&1 ;;
+    update)
+      local ids="$id"
+      [ "$id" = all ] && ids="$(sql "SELECT extension_id FROM ${pfx}updates WHERE extension_id>0 AND extension_id NOT IN (SELECT extension_id FROM ${pfx}extensions WHERE JSON_UNQUOTE(JSON_EXTRACT(manifest_cache,'\$.author'))='Joomla! Project')")"
+      for id in $ids; do
+        [[ "$id" =~ ^[0-9]+$ ]] || continue
+        row="$(sql "SELECT version, detailsurl FROM ${pfx}updates WHERE extension_id=$id LIMIT 1")"
+        ver="$(printf '%s' "$row" | cut -f1)"; url="$(printf '%s' "$row" | cut -f2)"
+        [ -n "$url" ] || { echo "!! No update found for extension $id"; continue; }
+        xml="$(curl -fsSL -m 30 "$url" 2>/dev/null | tr '\n' ' ' | sed 's#</update>#</update>\n#g' | grep -F "<version>$ver</version>" | tail -1)"
+        local dl; dl="$(printf '%s' "$xml" | sed -n 's#.*<downloadurl[^>]*>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*</downloadurl>.*#\1#p')"
+        [ -n "$dl" ] || { echo "!! Couldn't find the download for extension $id (needs internet)"; continue; }
+        dc "$n" exec -T -u www-data web php cli/joomla.php extension:install --url="$dl" || echo "!! Extension $id didn't update"
+      done
+      dc "$n" exec -T -u www-data web php cli/joomla.php update:extensions:check >/dev/null 2>&1 ;;
+  esac
+  local rows
+  rows="$(sql "SELECT e.extension_id, e.element, JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.name')), JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.version')), IFNULL(MAX(u.version),'') FROM ${pfx}extensions e LEFT JOIN ${pfx}updates u ON u.extension_id=e.extension_id WHERE e.type IN ('component','module','plugin','template','package','library') AND e.package_id=0 AND IFNULL(JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.author')),'')<>'Joomla! Project' GROUP BY e.extension_id ORDER BY e.element")"
+  printf '%s\n' "$rows" | awk -F'\t' 'BEGIN{printf "PLUG_JSON ["} NF>=5{gsub(/\\/,"\\\\");for(i=1;i<=5;i++){gsub(/"/,"\\\"",$i)} printf "%s{\"id\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"update\":\"%s\",\"element\":\"%s\"}",(c++?",":""),$1,$3,$4,($5=="NULL"?"":$5),$2} END{print "]"}'
+}
+cmd_plugins() {
+  [ $# -ge 2 ] || die "Usage: picasso plugins <name> check | update <id|all>"
+  local n="$1" act="$2" id="${3:-}"; need_site "$n"
+  [ "$act" = check ] || [ "$act" = update ] || die "Usage: picasso plugins <name> check | update <id|all>"
+  [ "$act" = update ] && [ -z "$id" ] && die "Say which one: picasso plugins $n update <id|all>"
+  [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || [ -z "$id" ] || die "'$id' isn't a plugin id."
+  ensure_docker
+  [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] || die "$n is asleep. Start it first."
+  case "$(site_get "$n" TYPE)" in
+    joomla) plug_joomla "$n" "$act" "$id" ;;
+    wordpress) plug_wp "$n" "$act" "$id" ;;
+  esac
+}
+
 # ---------- preset ----------
 cmd_preset() {
   mkdir -p "$PRESETS"
@@ -1889,6 +1944,7 @@ case "$cmd" in
   doctor)  cmd_doctor ;;
   fix)     cmd_fix ;;
   prepare) cmd_prepare ;;
+  plugins) cmd_plugins "$@" ;;
   products) cmd_products ;;
   ui|window) cmd_ui "$@" ;;
   install) cmd_install ;;

@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let cfg = WKWebViewConfiguration()
         cfg.applicationNameForUserAgent = "PicassoApp"
         cfg.userContentController.add(self, name: "haptic")
+        cfg.userContentController.add(self, name: "drag")
         web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = self
         web.autoresizingMask = [.width, .height]
@@ -220,6 +221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     /// The page asks for a small trackpad tap (hovering a site, a search match).
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "drag" {  // the page's empty background was pressed: move the window like any Mac app
+            if let ev = NSApp.currentEvent, ev.type == .leftMouseDown { window.performDrag(with: ev) }
+            return
+        }
         if message.name == "haptic" {
             let firm = (message.body as? Int ?? 2) >= 2
             NSHapticFeedbackManager.defaultPerformer.perform(firm ? .levelChange : .alignment, performanceTime: .now)

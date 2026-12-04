@@ -175,6 +175,24 @@ button svg{width:18px;height:18px}
 .build h2{font-size:40px;font-weight:300;letter-spacing:-.03em;line-height:1.05}
 .checkc{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(91,227,143,.16);color:var(--live);box-shadow:0 0 0 1px rgba(91,227,143,.45),0 0 28px rgba(91,227,143,.3)}
 .checkc.bad{background:rgba(255,196,107,.16);color:#FFC46B;box-shadow:0 0 0 1px rgba(255,196,107,.45),0 0 28px rgba(255,196,107,.25)}
+.plug{display:flex;flex-direction:column;gap:8px}
+.plug .ph{display:flex;align-items:center;gap:10px;min-height:36px;font-size:15px}
+.plug .ph b{font-weight:500}.plug .ph .st{color:var(--text2);font-size:14px;display:inline-flex;align-items:baseline}
+.plug .ph .st .dots{display:inline-flex;gap:3px;margin-left:4px}
+.plug .ph .st .dots i{width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.25;animation:beep 1.3s ease-in-out infinite;transform:translateY(-1px)}
+.plug .ph .st .dots i:nth-child(2){animation-delay:.22s}.plug .ph .st .dots i:nth-child(3){animation-delay:.44s}
+.plug .ph .sp{margin-left:auto;display:flex;gap:6px;align-items:center}
+.plug .pl2{max-height:172px;overflow-y:auto;border-radius:20px;background:rgba(255,255,255,.05);border:1px solid var(--glassLine)}
+.plug .pl2::-webkit-scrollbar{width:0}
+.plug .pr{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 8px 0 16px;font-size:15px}
+.plug .pr+.pr{border-top:1px solid var(--glassLine)}
+.plug .pr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plug .pr .vv{color:var(--text2);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.plug .pr .vv.up{color:#C7EA6A}
+.plug .pr .ud{width:7px;height:7px;border-radius:50%;background:#B5E04F;flex:none}
+.plug .pb{border-radius:999px;font-size:14px;font-weight:500;min-height:34px;padding:0 14px;background:linear-gradient(90deg,#E4F58A,#B5E04F 55%,#8FCB3D);color:#1d2a05;white-space:nowrap}
+.plug .pb:disabled{opacity:.5}
+.plug .pe{padding:14px 16px;font-size:14px;color:var(--text2)}
 .look{padding:14px 18px;border-radius:20px;background:rgba(255,196,107,.12);font-size:14px;line-height:1.5;color:#FFE2B0}
 .look ul{padding-left:18px;margin-top:4px}
 .link{color:var(--text2);font-size:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.3);padding:8px}
@@ -526,7 +544,7 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},prep:{needed:!!M.prep},queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
@@ -546,6 +564,9 @@ function mockApi(path,body){
     case "/api/open": return done({ok:true});
     case "/api/docker/start": setTimeout(function(){M.docker="running";},2000);return done({ok:true});
     case "/api/check": return done({ok:true,latest:location.search.indexOf("demo=update")>=0?"9.9.9":""});
+    case "/api/plugins":(function(){M.plugins=M.plugins||{};var n=body.name,cur=M.plugins[n]||{items:[{id:"akismet",name:"Akismet",version:"5.3",update:"5.4"},{id:"kirki-ecommerce",name:"Kirki eCommerce",version:"1.0.2",update:""},{id:"tutor",name:"Tutor LMS",version:"3.1.0",update:"3.2.0"},{id:"wpforms",name:"WPForms",version:"1.9.0",update:""}]};
+      M.plugins[n]={status:body.action==="check"?"checking":"updating",id:body.id||"",items:cur.items,error:"",t:Date.now()/1000};
+      setTimeout(function(){var it=M.plugins[n].items;if(body.action==="update")it.forEach(function(i){if(i.update&&(body.id==="all"||body.id===i.id)){i.version=i.update;i.update="";}});M.plugins[n]={status:"ok",id:"",items:it,error:"",t:Date.now()/1000};},body.action==="check"?1200:2500);})();return done({ok:true});
     case "/api/prepare": M.tool={id:"p"+Date.now(),kind:"prepare",name:"prepare",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now(),prep:1};return done({ok:true});
     case "/api/fix": case "/api/update": M.tool={id:"t"+Date.now(),kind:path.indexOf("fix")>0?"fix":"update",name:"x",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now()};return done({ok:true});
     case "/api/domains/setup": M.domains.needed=false;return done({ok:true,message:"Done"});
@@ -558,7 +579,7 @@ function mockApi(path,body){
 if(DEMO){api=mockApi;document.title="Picasso (demo)";}
 
 /* ---------- state ---------- */
-var S=null, ui={modal:null,detail:null,newOpts:null,health:null,report:null,showLog:null,confirmDel:false,stopAsk:false,riseHidden:null,
+var S=null, ui={plugAsked:{},modal:null,detail:null,newOpts:null,health:null,report:null,showLog:null,confirmDel:false,stopAsk:false,riseHidden:null,
   q:"",skipBusy:false,domainMsg:"",lit:{},pending:{},gateWait:false,healthHint:false,fact:0},
   sigHome="", sigModal="", sigHdr="", lastVersion=null, fails=0, products=null, timer=null, prevBusy={};
 function site(n){return S&&S.sites.filter(function(s){return s.name===n;})[0];}
@@ -805,7 +826,8 @@ var shownDetail=null;
 function renderModal(){
   var m=activeModal(), host_=$("modal"), key;
   if(!m){sigModal="";shownDetail=null;if(host_.innerHTML)host_.innerHTML="";return;}
-  if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied]);if(key!==sigModal){var again=shownDetail===s.name&&host_.firstChild;sigModal=key;shownDetail=s.name;var hh=detailHTML(s);if(again)hh=hh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh;if(!again)focusFirst();}return;}
+  if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}var pgd=S.plugins&&S.plugins[s.name];if(s.awake&&!effBusy(s)&&!(pgd&&(pgd.status==="checking"||pgd.status==="updating"))&&(!ui.plugAsked[s.name]||Date.now()-ui.plugAsked[s.name]>6000)&&(!pgd||Date.now()/1000-pgd.t>600)){ui.plugAsked[s.name]=Date.now();api("/api/plugins",{name:s.name,action:"check"}).then(refreshSoon);}
+    key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied,pgd&&[pgd.status,pgd.id,pgd.items,pgd.error]]);if(key!==sigModal){var again=shownDetail===s.name&&host_.firstChild;sigModal=key;shownDetail=s.name;var hh=detailHTML(s);if(again)hh=hh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh;if(!again)focusFirst();}return;}
   if(m!=="detail"&&m!=="health")shownDetail=null;
   if(m==="create"){if(sigModal!=="create"){sigModal="create";host_.innerHTML=createHTML();initCreate();}return;}
   if(m==="help"){if(sigModal!=="help"){sigModal="help";host_.innerHTML=helpHTML();}return;}
@@ -815,6 +837,29 @@ function renderModal(){
 function focusFirst(){setTimeout(function(){var b=document.querySelector("#modal .dlg [data-focus]");if(b)b.focus();},30);}
 
 /* ---------- site details ---------- */
+function plugName(it){var n=String(it.name||it.element||it.id);if(/^(plg|com|mod|tpl|pkg|lib)_/i.test(n)){n=n.split("_").pop();}return n.charAt(0).toUpperCase()+n.slice(1);}
+function plugHTML(s){
+  var pd=S.plugins&&S.plugins[s.name],lab=s.type==="joomla"?"Extensions":"Plugins",items=(pd&&pd.items)||[];
+  var ups=items.filter(function(i){return i.update;}),working=pd&&(pd.status==="checking"||pd.status==="updating");
+  var dots='<b class="dots"><i></i><i></i><i></i></b>',st;
+  if(!pd||pd.status==="checking")st='Checking'+dots;
+  else if(pd.status==="updating")st='Updating'+dots;
+  else if(pd.status==="fail")st=esc(pd.error||"Couldn’t check");
+  else st=ups.length?ups.length+(ups.length===1?" update":" updates"):"All up to date";
+  var nm=esc(s.name),right="";
+  if(!working){
+    if(ups.length>1)right+='<button class="pb" data-act="plug-update" data-name="'+nm+'" data-id="all">Update all</button>';
+    right+='<button class="ghost" data-act="plug-check" data-name="'+nm+'" style="font-size:14px;min-height:34px;padding:0 12px">'+(pd&&pd.status==="fail"?"Try again":"Check again")+'</button>';
+  }
+  var rows="";
+  items.slice().sort(function(a,b){return (b.update?1:0)-(a.update?1:0)||(plugName(a)<plugName(b)?-1:1);}).forEach(function(i){
+    var mine=pd&&pd.status==="updating"&&(pd.id==="all"?!!i.update:pd.id===i.id);
+    rows+='<div class="pr">'+(i.update?'<i class="ud" aria-hidden="true"></i>':'')+'<span class="nm">'+esc(plugName(i))+'</span><span class="vv'+(i.update?' up':'')+'">'+esc(i.version)+(i.update?' → '+esc(i.update):'')+'</span>'+
+      (i.update?(mine?'<span class="st" style="font-size:13px;color:var(--text2);padding:0 8px">Updating'+dots+'</span>':'<button class="pb" data-act="plug-update" data-name="'+nm+'" data-id="'+esc(i.id)+'"'+(working?' disabled':'')+'>Update</button>'):'')+'</div>';
+  });
+  var list=pd&&pd.status!=="checking"||items.length?(rows?'<div class="pl2">'+rows+'</div>':(pd&&pd.status==="ok"?'<div class="pl2"><div class="pe">Nothing extra is installed.</div></div>':'')):'';
+  return '<div class="plug"><div class="ph"><b>'+lab+'</b><span class="st">'+st+'</span><span class="sp">'+right+'</span></div>'+list+'</div>';
+}
 function detailHTML(s){
   var eb=effBusy(s), asleep=s.awake===false, busy=!!eb, lit=!!ui.lit[s.name];
   var fx="";
@@ -843,6 +888,7 @@ function detailHTML(s){
     '<div class="title"><span class="d" role="img" aria-label="'+state+'" title="'+state+'" style="background:'+dotc+';box-shadow:'+dotg+'"></span><h2>'+nm+'</h2></div>'+
     '<div class="field-row"><span>'+esc(host(s))+'</span><button class="copy" data-act="copy" data-url="'+esc(s.url)+'">'+(ui.copied?"Copied":"Copy")+'</button></div>'+
     (s.error?'<div class="look">'+esc(s.error)+'</div>':'')+
+    (asleep||busy?'':plugHTML(s))+
     '<div><button class="ghost" data-act="d-log" data-name="'+nm+'" style="font-size:15px;min-height:40px;padding:0 12px;margin-left:-12px">'+(ui.showLog?"Hide build log":"Show build log")+'</button></div>'+logBox+
     '<div class="foot">'+foot+'</div></div></div>';
 }
@@ -1027,6 +1073,11 @@ function doBurn(n){prime();beepLow();ui.confirmDel=false;burns[n]={t:Date.now(),
 function openSite(n){var s=site(n);api("/api/open",{name:n,where:"site"});toast((s?host(s):n)+" opened in your browser");}
 function openAdmin(n){api("/api/open",{name:n,where:"admin"});toast("Opening "+n+" and signing you in…");}
 
+/* in the Mac window: press and drag any empty part of the page to move the window (full-size content hides the title bar's own handle) */
+document.addEventListener("mousedown",function(e){
+  if(e.button!==0||e.target.closest&&e.target.closest("button,a,input,textarea,select,label,[data-act],.glass,.dlg,.log,.toast,.plug,svg.tp,#tulip"))return;
+  var mh=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.drag;if(mh)mh.postMessage(1);
+});
 document.addEventListener("click",function(e){
   var fr=e.target.closest&&e.target.closest("#cnrow");
   if(fr&&e.target.id!=="cn"){var ci=$("cn");if(ci){e.preventDefault();ci.focus();try{ci.setSelectionRange(0,0);}catch(_){}}return;}
@@ -1067,6 +1118,8 @@ document.addEventListener("click",function(e){
       api("/api/domains/setup",{}).then(function(r){ui.skipBusy=false;ui.domainMsg=r.ok?"":r.message;if(r.ok)toast("Friendly addresses are on");sigHome="";refreshSoon();});break;
     case "domains-skip":api("/api/domains/skip",{}).then(function(){ui.domainMsg="";sigHome="";refreshSoon();});break;
     case "domains-unskip":api("/api/domains/unskip",{}).then(function(){ui.health=null;sigModal="";loadHealth();refreshSoon();});break;
+    case "plug-check":api("/api/plugins",{name:name,action:"check"}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});break;
+    case "plug-update":api("/api/plugins",{name:name,action:"update",id:b.getAttribute("data-id")}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});break;
     case "prep-go":ui.prepAsked=true;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
     case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;

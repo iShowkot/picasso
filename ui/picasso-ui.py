@@ -507,7 +507,7 @@ def state_json():
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "queue": [q["name"] for q in rise_queue], "tool": tool.to_json() if tool else None,
                "domains": {"needed": domains_needed()}, "latest": newer_version(), "prep": {"needed": (not os.path.exists(PREP_MARK)) and not sites},
-               "user": first_name(), "prefs": load_prefs()}
+               "user": first_name(), "prefs": load_prefs(), "plugins": {k: v for k, v in plugs.items() if any(x["name"] == k for x in sites)}}
     return out
 
 
@@ -681,9 +681,62 @@ def start_quick(name, action):
     return 200, {"ok": True}
 
 
+# ---------------------------------------------------------------- plugins / extensions (checked and updated from a site's details)
+plugs = {}      # site name -> {"status": checking|updating|ok|fail, "items": [...], "error": str, "id": str, "t": float}
+
+
+def parse_plug_items(out):
+    for line in reversed(out.splitlines()):
+        if line.startswith("PLUG_JSON "):
+            try:
+                raw = json.loads(line[len("PLUG_JSON "):])
+            except ValueError:
+                return None
+            items = []
+            for r in raw:
+                upd = str(r.get("update", r.get("update_version", "")) or "")
+                if upd.lower() in ("none", "false", "0", "null"):
+                    upd = ""
+                items.append({"id": str(r.get("id", r.get("name", ""))), "name": str(r.get("name") if "id" in r else r.get("title") or r.get("name", "")),
+                              "version": str(r.get("version", "")), "update": upd, "element": str(r.get("element", r.get("name", "")))})
+            return items
+    return None
+
+
+def run_plugins(name, action, pid):
+    rc, out = run([BIN, "plugins", name, action] + ([pid] if action == "update" else []), timeout=900 if action == "update" else 180)
+    with state_lock:
+        cur = plugs.get(name) or {}
+        items = parse_plug_items(out)
+        if rc == 0 and items is not None:
+            plugs[name] = {"status": "ok", "items": items, "error": "", "id": "", "t": time.time(), "done": action}
+        else:
+            err = error_from_tail(out.splitlines()) or "That didn't work. Try again."
+            plugs[name] = {"status": "fail", "items": cur.get("items", []), "error": err[:160], "id": "", "t": time.time()}
+
+
+def start_plugins(name, action, pid):
+    if action not in ("check", "update") or not NAME_RE.match(name or ""):
+        return 400, {"error": "Not a valid request."}
+    if action == "update" and not re.match(r"^[A-Za-z0-9._-]+$", pid or ""):
+        return 400, {"error": "Not a valid request."}
+    with state_lock:
+        s = site_by_name(name)
+        if not s:
+            return 404, {"error": "No such site."}
+        if name in quick or building_elsewhere(name) or (jobs["rise"] and jobs["rise"].status == "running" and jobs["rise"].name == name):
+            return 409, {"error": "That site is busy."}
+        cur = plugs.get(name)
+        if cur and cur["status"] in ("checking", "updating"):
+            return 409, {"error": "Already working on it."}
+        plugs[name] = {"status": "checking" if action == "check" else "updating", "items": (cur or {}).get("items", []), "error": "", "id": pid or "", "t": time.time()}
+    threading.Thread(target=run_plugins, args=(name, action, pid), daemon=True).start()
+    return 200, {"ok": True}
+
+
 def busy_now():
     with state_lock:
-        if quick:
+        if quick or any(v["status"] in ("checking", "updating") for v in plugs.values()):
             return True
         return any(j and j.status == "running" for j in jobs.values())
 
@@ -845,6 +898,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/check":
             check_latest()
             return self._send(200, {"ok": True, "latest": newer_version()})
+        if path == "/api/plugins":
+            code, out = start_plugins(body.get("name"), body.get("action"), body.get("id"))
+            return self._send(code, out)
         if path == "/api/prepare":
             code, out = start_tool("prepare")
             return self._send(code, out)
