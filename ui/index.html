@@ -602,7 +602,7 @@ function riseHTML(r,kind){
   var top='<div class="row-top"><span class="kind">'+kindName(o.type)+'</span>';
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
-      '<h2 id="rtitle" style="font-size:34px">Starting</h2><div class="sub" style="font-size:15px">'+addr+'. You can close this window; the site keeps building.</div>'+
+      '<h2 id="rtitle" style="font-size:30px;line-height:1.2"></h2>'+
       '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pbar" id="rfill"></div><div class="bar-in"><span id="rfact"></span><span class="pc" id="rpc">0%</span></div></div>'+
       '<div class="sub" id="rstep"></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
@@ -629,9 +629,10 @@ function riseHTML(r,kind){
 function updateRun(r){
   var f=$("rfill"); if(!f)return;
   f.style.width=r.pct+"%";f.parentNode.setAttribute("aria-valuenow",r.pct);
-  $("rpc").textContent=r.pct+"%";$("rtitle").textContent=r.label||"Starting";
+  $("rpc").textContent=r.pct+"%";
   $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
-  var fe=$("rfact");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;fe.textContent=FACTS[ui.fact%FACTS.length];}
+  var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;fe.textContent=FACTS[ui.fact%FACTS.length];}
+  var pl=$("rfact");if(pl)pl.textContent=r.label||"Starting";
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
 
