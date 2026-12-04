@@ -158,6 +158,8 @@ button svg{width:18px;height:18px}
 .pgx.cur .pf{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 4px rgba(70,120,10,.3),0 0 18px rgba(190,255,80,.5),0 0 5px rgba(210,255,120,.8)}
 .pgx .pclip{position:absolute;inset:0;border-radius:99px;overflow:hidden}
 .pgx .pclip .pl{right:auto;width:var(--pw,460px);color:#1b2a07}
+.pgx.pgh .pclip .pl{width:calc(100% / var(--f,1))}
+.pgx.pgh .pf{transition:none}
 .pgx .pf::after{content:"";position:absolute;right:0;top:0;bottom:0;width:min(56px,100%);border-radius:99px;background:radial-gradient(ellipse at 85% 50%,rgba(255,255,230,.9),rgba(255,255,200,.4) 45%,transparent 75%);opacity:0;transition:opacity .5s;pointer-events:none}
 .pgx.cur .pf::after{opacity:1}
 @media (prefers-reduced-motion:reduce){.pgx .pf{transition:none}}
@@ -973,8 +975,8 @@ function updateSection(t){
   var row=function(b,small,btn){return '<div class="ubox"><div class="urow"><div class="t"><b>'+b+'</b><small>'+small+'</small></div>'+(btn||"")+'</div></div>';};
   if(upd&&upd.status==="running"||ui.restarting&&!(upd&&upd.status==="fail")){
     var pct=ui.restarting?100:upd.pct, stage=ui.restarting?"Restarting":pct<45?"Downloading":pct<85?"Installing":"Finishing";
-    var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="width:'+(fr*100)+'%"></b></i>';}
-    return '<div class="ubox"><div class="uprog"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div></div>';
+    var f=Math.max(.001,pct/100), dots='<b class="dots"><i></i><i></i><i></i></b>', lab='<span class="lb"><span>'+stage+'</span>'+dots+'</span><span>'+pct+'%</span>';
+    return '<div class="ubox"><div class="pgx pgh'+(pct<100?" cur":"")+'" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'" aria-label="Updating picasso"><div class="pl">'+lab+'</div><div class="pf" style="width:'+pct+'%;--f:'+f+'"><div class="pclip"><div class="pl dk">'+lab+'</div></div></div></div></div>';
   }
   if(upd&&upd.status==="fail")return row('<span style="color:var(--danger)">Update didn’t finish</span>',esc(upd.error||"Something went wrong.")+' Nothing was changed.','<button class="wbtn" data-act="update">Try again</button>');
   if(ui.justUpdated)return row(dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to),'From '+esc(ui.justUpdated.from)+'. You’re on the newest version.');
