@@ -526,7 +526,13 @@ function poll(){
   api("/api/state").then(function(s){
     fails=0;$("lost").classList.remove("show");
     if(lastVersion&&s.version&&s.version!==lastVersion&&s.version!=="?"){try{localStorage.setItem("picasso-updated",JSON.stringify({from:lastVersion,to:s.version,t:Date.now()}));}catch(x){}location.reload();return;}
-    lastVersion=s.version;S=s;if(s.tool&&s.tool.kind==="update"&&s.tool.status==="ok"&&/^Updated/.test(s.tool.note||"")&&!ui.restarting){ui.restarting=Date.now();sigModal="";}if(s.docker==="running")ui.gateWait=false;
+    lastVersion=s.version;
+    var pr=S&&S.rise,nr=s.rise;  // a build we watched finish: close the window, open the admin
+    if(pr&&nr&&pr.id===nr.id&&pr.status==="running"&&nr.status==="ok"&&ui.autoDone!==nr.id){
+      ui.autoDone=nr.id;var wn=nr.name,warn=(nr.warnings||[]).length;
+      api("/api/dismiss",{}).then(function(){ui.riseHidden=null;ui.modal=null;sigModal="";sigHome="";refreshSoon();openAdmin(wn);if(warn)setTimeout(function(){toast(wn+" works. One extra step didn’t finish.");},1800);});
+    }
+    S=s;if(s.tool&&s.tool.kind==="update"&&s.tool.status==="ok"&&/^Updated/.test(s.tool.note||"")&&!ui.restarting){ui.restarting=Date.now();sigModal="";}if(s.docker==="running")ui.gateWait=false;
     var now=Date.now();
     Object.keys(ui.pending).forEach(function(n){var x=site(n);if(!x||x.busy||now-ui.pending[n].t>3500)delete ui.pending[n];});
     Object.keys(burns).forEach(function(n){var x=site(n);if(!x||(!x.busy&&now-burns[n].t>6000))delete burns[n];});
@@ -868,7 +874,7 @@ function riseHTML(r,kind){
   var top='<div class="row-top"><span class="kind">'+kindName(o.type)+'</span>';
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
-      '<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
+      '<div class="didyou" style="font-size:13px;color:var(--text2);margin:6px 0 -4px">Did you know?</div>'+'<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
       '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="prog-top"><span class="prog-l" id="rfact">Starting</span><span class="prog-pc" id="rpc">0%</span></div><div class="segs" id="rsegs"></div><div class="prog-bot" id="rstep"></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
   }
@@ -928,7 +934,7 @@ function healthHTML(){
     if(S.mac&&!S.domains.needed&&h.checks.some(function(c){return c.detail==="Turned off";}))
       body+='<div class="hsec"><div class="t"><b>Friendly addresses are off</b><small>New sites use localhost:port.</small></div><button class="glass hov" data-act="domains-unskip" style="border-radius:999px;height:44px;padding:0 20px">Turn on</button></div>';
   }
-  var upd=updateSection(t), updTop=!!(S.latest||ui.restarting||(t&&t.kind==="update"&&t.status!=="ok"));
+  var upd=updateSection(t), updTop=true;  // always first, so nothing jumps when an update appears or starts
   var rep='<div class="hsec"><div class="t"><b>Full report</b><small>For when someone is helping you debug.</small></div><button class="glass hov" data-act="report" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.report?"Hide":"Show")+'</button></div>'+(ui.report?'<div class="log">'+esc(ui.report)+'</div>':'');
   return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Health"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Health</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+(updTop?upd+body+rep:body+upd+rep)+'</div></div>';
 }
@@ -938,15 +944,15 @@ function updateSection(t){
   if(upd&&upd.status==="running"||ui.restarting&&!(upd&&upd.status==="fail")){
     var pct=ui.restarting?100:upd.pct, stage=ui.restarting?"Restarting":pct<45?"Downloading":pct<85?"Installing":"Finishing";
     var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="transform:scaleX('+fr+')"></b></i>';}
-    return '<div class="hsec" style="flex-direction:column;align-items:stretch;justify-content:center;gap:12px;min-height:78px"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div>';
+    return '<div class="hsec" style="flex-direction:column;align-items:stretch;justify-content:center;gap:12px;min-height:85px"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div>';
   }
   if(upd&&upd.status==="fail")
-    return '<div class="hsec"><div class="t"><b style="color:var(--danger)">Update didn’t finish</b><small>'+esc(upd.error||"Something went wrong.")+' Nothing was changed.</small></div><button class="wbtn" data-act="update">Try again</button></div>';
+    return '<div class="hsec" style="min-height:85px"><div class="t"><b style="color:var(--danger)">Update didn’t finish</b><small>'+esc(upd.error||"Something went wrong.")+' Nothing was changed.</small></div><button class="wbtn" data-act="update">Try again</button></div>';
   if(ui.justUpdated)
-    return '<div class="hsec"><div class="t"><b>'+dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to)+'</b><small>From '+esc(ui.justUpdated.from)+'. You’re on the newest version.</small></div></div>';
+    return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to)+'</b><small>From '+esc(ui.justUpdated.from)+'. You’re on the newest version.</small></div></div>';
   if(v)
-    return '<div class="hsec"><div class="t"><b>'+dot("#FF5D5D")+'Update available</b><small>picasso '+esc(v)+' is ready. You have '+cur+'.</small></div><button class="wbtn" data-act="update">Update now</button></div>';
-  return '<div class="hsec"><div class="t"><b>'+dot("var(--live)")+'picasso '+cur+'</b><small>'+(ui.checked?"Checked just now. You’re up to date.":"You’re up to date.")+'</small></div><button class="glass hov" data-act="check" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.checking?"Checking…":"Check again")+'</button></div>';
+    return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("#FF5D5D")+'Update available</b><small>picasso '+esc(v)+' is ready. You have '+cur+'.</small></div><button class="wbtn" data-act="update">Update now</button></div>';
+  return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("var(--live)")+'picasso '+cur+'</b><small>'+(ui.checked?"Checked just now. You’re up to date.":"You’re up to date.")+'</small></div><button class="glass hov" data-act="check" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.checking?"Checking…":"Check again")+'</button></div>';
 }
 function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(activeModal()==="health"){sigModal="";render();}else{sigHdr="";renderHeader();}}).catch(function(){});}
 
