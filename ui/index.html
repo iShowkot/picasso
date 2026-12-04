@@ -503,8 +503,9 @@ function transitions(){
   });
 }
 function onWoke(s){
-  beep();toast(host(s)+" opened in your browser");
-  api("/api/open",{name:s.name,where:"site"});
+  beep();toast(s.name+" admin opened in your browser");
+  api("/api/open",{name:s.name,where:"admin"});
+  if(ui.modal==="detail"&&ui.detail===s.name){ui.modal=null;ui.detail=null;ui.confirmDel=false;ui.showLog=null;}
   ui.lit[s.name]=true;sigHome="";sigModal="";
   setTimeout(function(){delete ui.lit[s.name];sigHome="";sigModal="";render();},900);
 }
