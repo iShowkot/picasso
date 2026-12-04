@@ -515,7 +515,7 @@ function schedule(){
 function refreshSoon(){clearTimeout(timer);timer=setTimeout(poll,250);}
 if(!DEMO)setInterval(function(){fetch("/ping?beat=1").catch(function(){});},8000);
 
-/* what just finished? waking opens the site and says so; sleeping closes the window; burning is gone */
+/* what just finished? starting opens the site and says so; sleeping closes the window; burning is gone */
 function transitions(){
   S.sites.forEach(function(s){
     var was=prevBusy[s.name], now=effBusy(s);
@@ -679,13 +679,13 @@ function cardInner(s,i){
   else if(ui.lit[s.name])spans='<span class="wb lit" style="border-radius:999px"></span>';
   else if(eb==="sleeping")spans='<span class="wb sl" style="border-radius:999px"></span>';
   else if(eb==="burning")spans='<span class="wb red" style="border-radius:999px;--wd:1.1s"></span>';
-  var hint=asleep?"Asleep. Double-click to wake it":"Open details";
+  var hint=asleep?"Asleep. Double-click to start it":"Open details";
   return '<button class="glass card'+(asleep?' asleep':'')+(dim?' dim':'')+'" data-act="card" data-name="'+esc(s.name)+'" title="'+hint+'" aria-label="'+esc(s.name)+(asleep?", asleep":", awake")+'" style="height:'+h+'px;padding:0 '+pad+'px;gap:'+gap+'px'+(hit?';animation:hap .24s cubic-bezier(.2,.8,.3,1)':'')+'">'+spans+
     '<span class="cdot" aria-hidden="true" style="width:'+ds+'px;height:'+ds+'px;background:'+dot+';box-shadow:'+glow+';animation:'+anim+'"></span><span style="font-size:'+fs+'px;font-weight:'+(big?500:400)+';letter-spacing:-.015em">'+esc(s.name)+'</span></button>';
 }
 function gateHTML(){
   if(S.docker==="missing")return '<div class="glass center"><h2>Docker isn’t installed</h2><p>Picasso uses Docker Desktop to run sites. It’s free. Install it, open it once, then come back here.</p><button class="wbtn big" data-act="docker-get">Get Docker Desktop</button></div>';
-  return '<div class="glass center"><h2>'+(ui.gateWait?"Starting Docker…":"Docker isn’t running")+'</h2><p>'+(ui.gateWait?"This can take a minute. Picasso will carry on by itself.":"Picasso needs Docker to make and run sites. One click wakes it up.")+'</p>'+(ui.gateWait?'<span class="spin"></span>':'<button class="wbtn big" data-act="docker-start">Start Docker</button>')+'</div>';
+  return '<div class="glass center"><h2>'+(ui.gateWait?"Starting Docker…":"Docker isn’t running")+'</h2><p>'+(ui.gateWait?"This can take a minute. Picasso will carry on by itself.":"Picasso needs Docker to make and run sites. One click starts it.")+'</p>'+(ui.gateWait?'<span class="spin"></span>':'<button class="wbtn big" data-act="docker-start">Start Docker</button>')+'</div>';
 }
 
 /* ---------- search: just start typing (shown from 11 sites up) ---------- */
@@ -732,7 +732,7 @@ function detailHTML(s){
   var dying=eb==="burning";
   var dotc=eb==="waking"?"var(--live)":asleep?"var(--idle)":"var(--live)";
   var dotg="none";
-  var state=eb==="building"?"Still being built":eb==="waking"?"Waking up":eb==="sleeping"?"Going to sleep":eb==="burning"?"Deleting":asleep?"Asleep":"Awake";
+  var state=eb==="building"?"Still being built":eb==="waking"?"Starting":eb==="sleeping"?"Going to sleep":eb==="burning"?"Deleting":asleep?"Asleep":"Awake";
   var nm=esc(s.name);
   var foot;
   if(ui.confirmDel&&!busy){
@@ -740,7 +740,7 @@ function detailHTML(s){
   }else{
     foot='<button class="ghost dng" data-act="del-ask" style="font-size:15px;font-weight:500;min-height:44px;padding:0 16px;margin-left:-4px"'+(busy?' disabled':'')+'>Delete site</button>'+
       '<div style="display:flex;align-items:center;gap:10px">'+(asleep||busy?'':'<button class="glass hov" data-act="d-admin" data-name="'+nm+'" style="border-radius:999px;font-size:15px;font-weight:500;height:52px;padding:0 22px;display:inline-flex;align-items:center;gap:8px">'+I.admin+'Open admin</button>')+
-      '<button class="wbtn big" data-act="'+(asleep?"d-wake":"d-open")+'" data-name="'+nm+'" data-focus style="'+(busy?'opacity:.4;pointer-events:none':'')+'">'+(asleep?I.sunrise+"Wake":I.out+"Open site")+'</button></div>';
+      '<button class="wbtn big" data-act="'+(asleep?"d-wake":"d-open")+'" data-name="'+nm+'" data-focus style="'+(busy?'opacity:.4;pointer-events:none':'')+'">'+(asleep?I.sunrise+"Start":I.out+"Open site")+'</button></div>';
   }
   var logBox=ui.showLog?'<div class="log">'+esc(ui.showLog)+'</div>':'';
   return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Site details" style="'+(dying?'animation:wredfade .5s ease-in 1.1s forwards;pointer-events:none':'')+'">'+fx+
@@ -884,7 +884,7 @@ function helpHTML(){
   return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Guide"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Guide</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
     row("Plugins","Keep the plugins you just downloaded in your Downloads folder. Picasso finds the latest one while installing.")+
     row("New site","Press + Add, name it, pick WordPress or Joomla.")+
-    row("Wake","Double-click a sleeping site.")+
+    row("Start","Double-click a sleeping site.")+
     row("Stuck?","Open Health. It fixes most things.")+
     '</div></div>';
 }
@@ -999,6 +999,10 @@ document.addEventListener("click",function(e){
       else{ui.report="Collecting…";sigModal="";render();api("/api/report",{}).then(function(r){ui.report=r.text||"Nothing to show.";sigModal="";render();});}
       break;
   }
+});
+document.addEventListener("animationend",function(e){
+  var t=e.target;if(e.animationName!=="wsweep"||!t.closest||!t.closest("#modal .dlg")||ui.modal!=="detail")return;
+  var s=site(ui.detail);if(s&&effBusy(s)==="waking")closeModal();
 });
 document.addEventListener("dblclick",function(e){
   var b=e.target.closest('[data-act="card"]'); if(!b)return;

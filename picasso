@@ -1,10 +1,10 @@
 #!/bin/bash
 # picasso — create and delete throwaway local Joomla / WordPress sites with Docker.
-#   picasso rise jm|wp <name>   picasso burn <name>   picasso sleep|wake <name>   picasso roll
+#   picasso rise jm|wp <name>   picasso burn <name>   picasso sleep|start <name>   picasso roll
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.30"
+VERSION="1.9.31"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -241,7 +241,7 @@ picasso — local sites that rise and burn on command
   picasso rise wp <name>                 conjure a WordPress site  (also: wordpress)
   picasso burn <name>                    destroy a site: containers, database, files
   picasso scorch                         burn EVERY picasso site
-  picasso sleep <name> | picasso wake <name>   pause / resume a site (frees RAM while asleep)
+  picasso sleep <name> | picasso start <name>  pause / start a site (frees RAM while asleep)
   picasso roll                           roll call: list all sites (also shown after every command; bare `picasso` too)
   picasso live                           auto-refreshing list — keep it open in a spare Terminal tab
   picasso peek <name>                    open the site, already logged in (Joomla/WordPress)
@@ -613,7 +613,7 @@ EOF
     printf '{\n\tauto_https off\n}\n\n:80 {\n\trespond "No picasso site here. Run: picasso roll" 404\n}\n'
     for d in "$SITES"/*/; do
       [ -d "$d" ] || continue; n="$(basename "$d")"; h="$(site_get "$n" HOST)"; [ -n "$h" ] || continue
-      printf '\nhttp://%s {\n\treverse_proxy %s-web:80\n\thandle_errors {\n\t\trespond "%s is asleep or still starting. Run: picasso wake %s" 502\n\t}\n}\n' "$h" "$n" "$n" "$n"
+      printf '\nhttp://%s {\n\treverse_proxy %s-web:80\n\thandle_errors {\n\t\trespond "%s is asleep or still starting. Run: picasso start %s" 502\n\t}\n}\n' "$h" "$n" "$n" "$n"
     done
   } > "$f" && mv -f "$f" "$ROUTER/caddy/Caddyfile"
 }
@@ -1514,11 +1514,11 @@ cmd_sleep() {
   ui_step "Checking Docker" 1; ensure_docker
   ui_step "Stopping $1" 3; dc "$1" stop || { ui_end fail; die "Couldn't stop '$1'. See $(ui_short_log)"; }
   ui_end ok
-  echo "  😴 '$1' is asleep. Nothing was deleted; wake it with: picasso wake $1"; echo; cmd_roll
+  echo "  😴 '$1' is asleep. Nothing was deleted; start it with: picasso start $1"; echo; cmd_roll
 }
 
 cmd_wake() {
-  [ $# -ge 1 ] || die "Usage: picasso wake <name>"; need_site "$1"
+  [ $# -ge 1 ] || die "Usage: picasso start <name>"; need_site "$1"
   ui_begin "Waking $1" 8 "$1"
   ui_step "Checking Docker" 1; ensure_docker
   ui_step "Starting the address router" 2; [ -n "$(site_get "$1" HOST)" ] && router_sync
@@ -1569,7 +1569,7 @@ cmd_stock() {
   [ "$(site_get "$name" TYPE)" = wordpress ] || die "'$name' isn't a WordPress site. stock works with WooCommerce and Kirki eCommerce."
   local a; for a in "$@"; do case "$a" in --no-orders) NOORDERS=1 ;; *) die "Unknown option: $a" ;; esac; done
   ensure_docker
-  [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$name" 2>/dev/null)" ] || die "'$name' is asleep. Run: picasso wake $name"
+  [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$name" 2>/dev/null)" ] || die "'$name' is asleep. Run: picasso start $name"
   local active; active="$(shop_active "$name")"
   printf '%s\n' "$active" | grep -qxE 'woocommerce|kirki-ecommerce' || die "'$name' has no active WooCommerce or Kirki eCommerce plugin, so there's nothing to stock."
   ui_begin "Stocking $name · picasso $VERSION" "$(shop_weight "$active")" "$name"
@@ -1624,7 +1624,7 @@ cmd_fix() {
     [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" 2>/dev/null)" ] && site_autostart "$n"
   done
   ui_end ok
-  echo "  ✓ Checked. Sleeping sites stay asleep; wake one with: picasso wake <name>"
+  echo "  ✓ Checked. Sleeping sites stay asleep; start one with: picasso start <name>"
 }
 
 # ---------- ui: the small window ----------
@@ -1817,7 +1817,7 @@ case "$cmd" in
   burn)    cmd_burn "$@" ;;
   scorch)  cmd_scorch ;;
   sleep)   cmd_sleep "$@" ;;
-  wake)    cmd_wake "$@" ;;
+  start|wake) cmd_wake "$@" ;;
   roll)    cmd_roll; [ $# -eq 0 ] && echo && echo "(picasso help — all commands)" ;;
   live)    cmd_live ;;
   peek)    cmd_peek "$@" ;;
