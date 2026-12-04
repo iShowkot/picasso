@@ -42,6 +42,7 @@ main::-webkit-scrollbar{width:0}
 .wbtn:disabled,.wbtn[aria-disabled=true]{opacity:.4;pointer-events:none}
 .chip{border-radius:999px;font-size:15px;font-weight:600;height:44px;padding:0 24px;display:inline-flex;align-items:center;gap:8px;position:relative}
 .dotalert{width:8px;height:8px;border-radius:50%;background:#FFC46B;box-shadow:0 0 8px rgba(255,196,107,.8)}
+.dotalert.upd{background:#FF5D5D;box-shadow:0 0 8px rgba(255,93,93,.8)}
 .ghost{color:var(--text2);border-radius:999px;transition:background .18s,color .18s}
 .ghost:hover:not(:disabled),.ghost:focus-visible{background:rgba(255,255,255,.10);color:#fff}
 .ghost.dng{color:var(--danger)}
@@ -495,6 +496,7 @@ function mockApi(path,body){
     case "/api/burn": work(name,"burning",function(s){M.sites.splice(M.sites.indexOf(s),1);});return done({ok:true});
     case "/api/open": return done({ok:true});
     case "/api/docker/start": setTimeout(function(){M.docker="running";},2000);return done({ok:true});
+    case "/api/check": return done({ok:true,latest:location.search.indexOf("demo=update")>=0?"9.9.9":""});
     case "/api/fix": case "/api/update": M.tool={id:"t"+Date.now(),kind:path.indexOf("fix")>0?"fix":"update",name:"x",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now()};return done({ok:true});
     case "/api/domains/setup": M.domains.needed=false;return done({ok:true,message:"Done"});
     case "/api/domains/skip": M.domains.needed=false;return done({ok:true});
@@ -518,13 +520,13 @@ function host(s){return s.url.replace(/^http:\/\//,"");}
 function poll(){
   api("/api/state").then(function(s){
     fails=0;$("lost").classList.remove("show");
-    if(lastVersion&&s.version&&s.version!==lastVersion&&s.version!=="?"){location.reload();return;}
-    lastVersion=s.version;S=s;if(s.docker==="running")ui.gateWait=false;
+    if(lastVersion&&s.version&&s.version!==lastVersion&&s.version!=="?"){try{localStorage.setItem("picasso-updated",JSON.stringify({from:lastVersion,to:s.version,t:Date.now()}));}catch(x){}location.reload();return;}
+    lastVersion=s.version;S=s;if(s.tool&&s.tool.kind==="update"&&s.tool.status==="ok"&&/^Updated/.test(s.tool.note||"")&&!ui.restarting){ui.restarting=Date.now();sigModal="";}if(s.docker==="running")ui.gateWait=false;
     var now=Date.now();
     Object.keys(ui.pending).forEach(function(n){var x=site(n);if(!x||x.busy||now-ui.pending[n].t>3500)delete ui.pending[n];});
     Object.keys(burns).forEach(function(n){var x=site(n);if(!x||(!x.busy&&now-burns[n].t>6000))delete burns[n];});
     transitions();render();
-  }).catch(function(){fails++;if(fails>=4)$("lost").classList.add("show");}).then(schedule);
+  }).catch(function(){fails++;if(fails>=4&&!(ui.restarting&&Date.now()-ui.restarting<25000))$("lost").classList.add("show");}).then(schedule);
 }
 function schedule(){
   clearTimeout(timer);
@@ -650,7 +652,7 @@ function renderUpdate(){
 /* ---------- header ---------- */
 function renderHeader(){
   var off=S.docker!=="running";
-  var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':'')+'Health</button>'+
+  var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':S.latest?'<i class="dotalert upd"></i>':'')+'Health</button>'+
     '<button class="wbtn" data-act="new"'+(off?' disabled':'')+'>+ Add</button>';
   if(html!==sigHdr){sigHdr=html;$("hdr").innerHTML=html;}
 }
@@ -921,18 +923,25 @@ function healthHTML(){
     if(S.mac&&!S.domains.needed&&h.checks.some(function(c){return c.detail==="Turned off";}))
       body+='<div class="hsec"><div class="t"><b>Friendly addresses are off</b><small>New sites use localhost:port.</small></div><button class="glass hov" data-act="domains-unskip" style="border-radius:999px;height:44px;padding:0 20px">Turn on</button></div>';
   }
-  var upd;
-  if(t&&t.kind==="update"&&t.status==="running"){upd='<div class="hsec"><div class="t"><b>Updating picasso…</b><small>'+esc(t.label)+'</small><div class="mbar"><i style="width:'+t.pct+'%"></i></div></div></div>';}
-  else{
-    if(t&&t.kind==="update"&&t.status==="ok"&&t.note)ui.updNote=t.note;
-    var upToDate=!S.latest, msg;
-    if(t&&t.kind==="update"&&t.status==="fail")msg="Update failed: "+esc(t.error);
-    else if(ui.updNote)msg=esc(ui.updNote);
-    else if(S.latest)msg="Version "+esc(S.latest)+" is ready to install.";
-    else msg="You\u2019re up to date.";
-    upd='<div class="hsec"><div class="t"><b>picasso '+esc(S.version)+'</b><small>'+msg+'</small></div><button class="glass hov" data-act="update" style="border-radius:999px;height:44px;padding:0 20px">'+(S.latest?"Update":"Check again")+'</button></div>';}
+  var upd=updateSection(t), updTop=!!(S.latest||ui.restarting||(t&&t.kind==="update"&&t.status!=="ok"));
   var rep='<div class="hsec"><div class="t"><b>Full report</b><small>For when someone is helping you debug.</small></div><button class="glass hov" data-act="report" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.report?"Hide":"Show")+'</button></div>'+(ui.report?'<div class="log">'+esc(ui.report)+'</div>':'');
-  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Health"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Health</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+body+upd+rep+'</div></div>';
+  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Health"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Health</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+(updTop?upd+body+rep:body+upd+rep)+'</div></div>';
+}
+function updateSection(t){
+  var upd=t&&t.kind==="update"?t:null, v=S.latest, cur=esc(S.version);
+  var dot=function(c){return '<span style="flex:none;width:10px;height:10px;border-radius:50%;background:'+c+';margin-right:12px;display:inline-block"></span>';};
+  if(upd&&upd.status==="running"||ui.restarting&&!(upd&&upd.status==="fail")){
+    var pct=ui.restarting?100:upd.pct, stage=ui.restarting?"Restarting":pct<45?"Downloading":pct<85?"Installing":"Finishing";
+    var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="transform:scaleX('+fr+')"></b></i>';}
+    return '<div class="hsec" style="flex-direction:column;align-items:stretch;justify-content:center;gap:12px;min-height:78px"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div>';
+  }
+  if(upd&&upd.status==="fail")
+    return '<div class="hsec"><div class="t"><b style="color:var(--danger)">Update didn’t finish</b><small>'+esc(upd.error||"Something went wrong.")+' Nothing was changed.</small></div><button class="wbtn" data-act="update">Try again</button></div>';
+  if(ui.justUpdated)
+    return '<div class="hsec"><div class="t"><b>'+dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to)+'</b><small>From '+esc(ui.justUpdated.from)+'. You’re on the newest version.</small></div></div>';
+  if(v)
+    return '<div class="hsec"><div class="t"><b>'+dot("#FF5D5D")+'Update available</b><small>picasso '+esc(v)+' is ready. You have '+cur+'.</small></div><button class="wbtn" data-act="update">Update now</button></div>';
+  return '<div class="hsec"><div class="t"><b>'+dot("var(--live)")+'picasso '+cur+'</b><small>'+(ui.checked?"Checked just now. You’re up to date.":"You’re up to date.")+'</small></div><button class="glass hov" data-act="check" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.checking?"Checking…":"Check again")+'</button></div>';
 }
 function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(activeModal()==="health"){sigModal="";render();}else{sigHdr="";renderHeader();}}).catch(function(){});}
 
@@ -1012,6 +1021,7 @@ document.addEventListener("click",function(e){
     case "note-more":noteVote(1);break;
     case "note-less":noteVote(-1);break;
     case "upd-later":try{localStorage.setItem("picasso-skip-update",S.latest||"");}catch(x){}ui.updKey=null;renderUpdate();break;
+    case "check":if(ui.checking)break;ui.checking=true;ui.checked=false;sigModal="";render();api("/api/check",{}).then(function(){ui.checking=false;ui.checked=true;sigModal="";refreshSoon();render();}).catch(function(){ui.checking=false;sigModal="";render();});break;
     case "update":ui.updNote="";api("/api/update",{}).then(function(r){if(!r._ok)toast(r.error);refreshSoon();});break;
     case "report":
       if(ui.report){ui.report=null;sigModal="";render();}
@@ -1055,6 +1065,7 @@ setInterval(function(){
 },1000);
 poll();
 loadHealthQuiet();
+(function(){try{var j=localStorage.getItem("picasso-updated");if(!j)return;localStorage.removeItem("picasso-updated");var o=JSON.parse(j);if(o&&Date.now()-o.t<60000){ui.justUpdated=o;setTimeout(function(){toast("picasso updated to "+o.to);},700);setTimeout(function(){ui.justUpdated=null;sigModal="";},120000);}}catch(x){}})();
 function loadHealthQuiet(){api("/api/health").then(function(h){ui.healthHint=!!h.fix;sigHdr="";if(S)renderHeader();}).catch(function(){});setTimeout(loadHealthQuiet,60000);}
 </script>
 </body>

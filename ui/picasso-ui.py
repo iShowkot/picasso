@@ -798,6 +798,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/fix":
             code, out = start_tool("fix")
             return self._send(code, out)
+        if path == "/api/check":
+            check_latest()
+            return self._send(200, {"ok": True, "latest": newer_version()})
         if path == "/api/update":
             code, out = start_tool("update")
             return self._send(code, out)
