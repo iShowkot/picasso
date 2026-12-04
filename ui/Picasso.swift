@@ -115,7 +115,7 @@ Trying again in a moment. If this stays, open Terminal and run <b>picasso update
 """
 
 // ---------- the window ----------
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
     var beat: Timer?
@@ -132,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
         let cfg = WKWebViewConfiguration()
         cfg.applicationNameForUserAgent = "PicassoApp"
+        cfg.userContentController.add(self, name: "haptic")
         web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = self
         web.autoresizingMask = [.width, .height]
@@ -216,6 +217,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { return true }
 
     @objc func reloadPage() { connect() }
+
+    /// The page asks for a small trackpad tap (hovering a site, a search match).
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "haptic" {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+    }
 
     func buildMenu() {
         let main = NSMenu()
