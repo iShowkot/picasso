@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.66"
+VERSION="1.9.67"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips

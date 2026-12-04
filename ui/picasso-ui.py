@@ -100,13 +100,46 @@ def save_tulip_pref(t):
         except (TypeError, ValueError):
             return dflt
     d = load_prefs()
-    d["tulip"] = {"f": num(t.get("f"), 0.25, 4, 1), "bias": num(t.get("bias"), -5, 5, 0), "ign": num(t.get("ign"), 0, 9, 0)}
+    d["tulip"] = {"f": num(t.get("f"), 0.25, 4, 1), "bias": num(t.get("bias"), -5, 5, 0), "ign": num(t.get("ign"), 0, 9, 0), "mode": t.get("mode") if t.get("mode") in ("often", "sometimes", "never") else "often"}
     try:
         os.makedirs(PH, exist_ok=True)
         with open(PREFS_PATH, "w") as f:
             json.dump(d, f)
     except OSError:
         pass
+
+
+CONFIG_KEYS = ("REPO", "BRANCH", "ZIPS_DEFAULT", "ADMIN_USER", "ADMIN_PASS", "ADMIN_MAIL", "SAMPLE_DATA")
+CONFIG_DEFAULTS = {"REPO": "iShowkot/picasso", "BRANCH": "main", "ZIPS_DEFAULT": os.path.join(os.path.expanduser("~"), "Downloads"),
+                   "ADMIN_USER": "admin", "ADMIN_PASS": "Admin#Test12345", "ADMIN_MAIL": "admin@example.com",
+                   "SAMPLE_DATA": "https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"}
+CONFIG_VALUE = re.compile(r"^[A-Za-z0-9._@#:/+%~-]*$")
+
+
+def read_config():
+    out = {}
+    try:
+        with open(os.path.join(PH, "config")) as f:
+            for line in f:
+                k, _, v = line.rstrip("\r\n").partition("=")
+                if k in CONFIG_KEYS and CONFIG_VALUE.match(v):
+                    out[k] = v
+    except OSError:
+        pass
+    return out
+
+
+def set_config(key, value, reset):
+    keys = CONFIG_KEYS if key == "all" else (key,)
+    if key != "all" and key not in CONFIG_KEYS:
+        return 400, {"error": "Not a setting."}
+    if not reset and not CONFIG_VALUE.match(value or ""):
+        return 400, {"error": "Use letters, digits and . _ @ # : / + % ~ - only."}
+    for k in keys:
+        rc, out = run([BIN, "config", k] + (["--reset"] if reset else [value]), timeout=20)
+        if rc != 0:
+            return 400, {"error": (error_from_tail(out.splitlines()) or "Couldn't save.")[:120]}
+    return 200, {"ok": True}
 
 
 def first_name():
@@ -518,7 +551,7 @@ def state_json():
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "queue": [q["name"] for q in rise_queue], "tool": tool.to_json() if tool else None,
                "domains": {"needed": domains_needed()}, "latest": newer_version(), "prep": {"needed": (not os.path.exists(PREP_MARK)) and not sites},
-               "user": first_name(), "prefs": load_prefs(), "plugins": {k: v for k, v in plugs.items() if any(x["name"] == k for x in sites)}}
+               "user": first_name(), "prefs": load_prefs(), "config": {"set": read_config(), "def": CONFIG_DEFAULTS}, "plugins": {k: v for k, v in plugs.items() if any(x["name"] == k for x in sites)}}
     return out
 
 
@@ -909,6 +942,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/check":
             check_latest()
             return self._send(200, {"ok": True, "latest": newer_version()})
+        if path == "/api/config":
+            code, out = set_config(str(body.get("key") or ""), str(body.get("value") or ""), bool(body.get("reset")) or not body.get("value"))
+            return self._send(code, out)
         if path == "/api/plugins":
             code, out = start_plugins(body.get("name"), body.get("action"), body.get("id"))
             return self._send(code, out)

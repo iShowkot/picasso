@@ -176,6 +176,13 @@ button svg{width:18px;height:18px}
 .checkc{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(91,227,143,.16);color:var(--live);box-shadow:0 0 0 1px rgba(91,227,143,.45),0 0 28px rgba(91,227,143,.3)}
 .checkc.bad{background:rgba(255,196,107,.16);color:#FFC46B;box-shadow:0 0 0 1px rgba(255,196,107,.45),0 0 28px rgba(255,196,107,.25)}
 .cup{width:8px;height:8px;border-radius:50%;background:#B5E04F;flex:none;margin-left:2px;box-shadow:0 0 8px rgba(181,224,79,.6)}
+.sgrp{display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--glassLine)}
+.sgrp button{flex:1;min-height:40px;border-radius:999px;font-size:15px;color:var(--text2);transition:background .18s,color .18s}
+.sgrp button[aria-pressed=true]{background:rgba(255,255,255,.14);color:#fff}
+.sset{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--glassLine);padding-top:16px}
+.sset>b{font-weight:500;font-size:16px}.sset>small{font-size:13px;color:var(--text2);margin-top:-6px}
+.sset .field-row{min-height:52px;padding:0 20px}.sset .field-row input{font-size:16px}
+.srow{display:flex;gap:10px}.srow .field-row{flex:1;min-width:0}
 .plug{display:flex;flex-direction:column;gap:8px}
 .plug .ph{display:flex;align-items:center;gap:10px;min-height:36px;font-size:15px}
 .plug .ph b{font-weight:500}.plug .ph .st{color:var(--text2);font-size:14px;display:inline-flex;align-items:baseline}
@@ -546,7 +553,7 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},config:{set:JSON.parse(JSON.stringify(M.cfg||{})),def:{REPO:"iShowkot/picasso",BRANCH:"main",ZIPS_DEFAULT:"/Users/you/Downloads",ADMIN_USER:"admin",ADMIN_PASS:"Admin#Test12345",ADMIN_MAIL:"admin@example.com",SAMPLE_DATA:""}},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
@@ -569,6 +576,7 @@ function mockApi(path,body){
     case "/api/plugins":(function(){M.plugins=M.plugins||{};var n=body.name,cur=M.plugins[n]||{items:[{id:"akismet",name:"Akismet",version:"5.3",update:"5.4"},{id:"kirki-ecommerce",name:"Kirki eCommerce",version:"1.0.2",update:""},{id:"tutor",name:"Tutor LMS",version:"3.1.0",update:"3.2.0"},{id:"wpforms",name:"WPForms",version:"1.9.0",update:""}]};
       M.plugins[n]={status:body.action==="check"?"checking":"updating",id:body.id||"",items:cur.items,error:"",t:Date.now()/1000};
       setTimeout(function(){var it=M.plugins[n].items;if(body.action==="update")it.forEach(function(i){if(i.update&&(body.id==="all"||body.id===i.id)){i.version=i.update;i.update="";}});M.plugins[n]={status:"ok",id:"",items:it,error:"",t:Date.now()/1000};},body.action==="check"?1200:2500);})();return done({ok:true});
+    case "/api/config":M.cfg=M.cfg||{};if(body.key==="all")M.cfg={};else if(body.reset)delete M.cfg[body.key];else M.cfg[body.key]=body.value;return done({ok:true});
     case "/api/prepare": M.tool={id:"p"+Date.now(),kind:"prepare",name:"prepare",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now(),prep:1};return done({ok:true});
     case "/api/fix": case "/api/update": M.tool={id:"t"+Date.now(),kind:path.indexOf("fix")>0?"fix":"update",name:"x",status:"running",pct:0,a:0,b:0,label:"Starting",elapsed:0,error:"",warnings:[],result:{},options:{},note:"",t0:Date.now()};return done({ok:true});
     case "/api/domains/setup": M.domains.needed=false;return done({ok:true,message:"Done"});
@@ -658,14 +666,14 @@ var TULIP_SVG='<defs><linearGradient id="tpHi" x1="0" y1="0" x2="1" y2="0"><stop
 var QUOTES=[["Stay hungry. Stay foolish.","Steve Jobs"],["Design is not just what it looks like and feels like. Design is how it works.","Steve Jobs"],["Your time is limited, so don’t waste it living someone else’s life.","Steve Jobs"],["To search means nothing in painting. To find is the thing.","Pablo Picasso"],["I keep on making what I can’t do yet in order to learn to be able to do it.","Vincent van Gogh"],["If you hear a voice within you saying “you are no painter,” then by all means paint, and that voice will be silenced.","Vincent van Gogh"],["I learned that courage was not the absence of fear, but the triumph over it.","Nelson Mandela"],["Education is the most powerful weapon which you can use to change the world.","Nelson Mandela"],["Imagination is more important than knowledge.","Albert Einstein"],["You must not fool yourself — and you are the easiest person to fool.","Richard Feynman"],["Good design is as little design as possible.","Dieter Rams"],["Faith is the bird that feels the light and sings when the dawn is still dark.","Rabindranath Tagore"],["The butterfly counts not months but moments, and has time enough.","Rabindranath Tagore"],["Let your life lightly dance on the edges of Time like dew on the tip of a leaf.","Rabindranath Tagore"],["Chance favours only the prepared mind.","Louis Pasteur"],["The question is not what you look at, but what you see.","Henry David Thoreau"]];
 var TL={f:1,bias:0,ign:0,loaded:false,recent:[],timer:null,cur:null,nextLetter:false};
 var TANCH=[[1030,463],[1122,444],[802,503],[690,452]];  // spots on the rock's edge, in the landscape's own 1280x800 drawing
-function tlLoad(){if(TL.loaded||!S)return;TL.loaded=true;var t=S.prefs&&S.prefs.tulip;if(t){TL.f=t.f||1;TL.bias=t.bias||0;TL.ign=t.ign||0;}TL.arrive=true;tlSchedule(1200);}
+function tlLoad(){if(TL.loaded||!S)return;TL.loaded=true;var t=S.prefs&&S.prefs.tulip;if(t){TL.f=t.f||1;TL.bias=t.bias||0;TL.ign=t.ign||0;TL.mode=t.mode||"often";}TL.arrive=true;tlSchedule(1200);}
 document.addEventListener("visibilitychange",function(){  // coming back to the window after a while counts as arriving again
   if(document.hidden){TL.away=Date.now();return;}
   if(TL.loaded&&TL.away&&Date.now()-TL.away>10*60*1000){TL.arrive=true;clearTimeout(TL.timer);TL.cur=null;$("tulip").innerHTML="";tlSchedule(1200);}
 });
-function tlSave(){api("/api/prefs",{tulip:{f:TL.f,bias:TL.bias,ign:TL.ign}}).catch(function(){});}
+function tlSave(){api("/api/prefs",{tulip:{f:TL.f,bias:TL.bias,ign:TL.ign,mode:TL.mode||"often"}}).catch(function(){});}
 function tlBusy(){return !S||S.docker!=="running"||!!ui.modal||!!ui.note||document.hidden||!!(S.rise&&ui.riseHidden!==S.rise.id);}
-function tlSchedule(ms){clearTimeout(TL.timer);TL.timer=setTimeout(tlBloom,ms);}
+function tlSchedule(ms){clearTimeout(TL.timer);if(TL.mode==="never")return;TL.timer=setTimeout(tlBloom,ms*(TL.mode==="sometimes"?4:1));}
 function tlFree(x,y){  // true when a tulip at x,y would not sit on a card or a control
   var box={l:x-65,r:x+65,t:y-150,b:y+10},ok=true;
   [].forEach.call(document.querySelectorAll(".card,.helpbtn,.livepill,.updcard:not([hidden]),header .hdr-r"),function(el){
@@ -736,6 +744,7 @@ function renderUpdate(){
 function renderHeader(){
   var off=S.docker!=="running"||!!(S.prep&&S.prep.needed&&!S.sites.length);
   var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':S.latest?'<i class="dotalert upd"></i>':'')+'Health</button>'+
+    '<button class="glass chip" data-act="settings" aria-label="Settings" style="padding:0;width:44px;justify-content:center"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>'+
     '<button class="wbtn" data-act="new"'+(off?' disabled':'')+'>+ Add</button>';
   if(html!==sigHdr){sigHdr=html;$("hdr").innerHTML=html;}
 }
@@ -831,8 +840,9 @@ function renderModal(){
   if(!m){sigModal="";shownDetail=null;if(host_.innerHTML)host_.innerHTML="";return;}
   if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}var pgd=S.plugins&&S.plugins[s.name];if(s.awake&&!effBusy(s)&&!(pgd&&(pgd.status==="checking"||pgd.status==="updating"))&&(!ui.plugAsked[s.name]||Date.now()-ui.plugAsked[s.name]>6000)&&(!pgd||Date.now()/1000-pgd.t>600)){ui.plugAsked[s.name]=Date.now();api("/api/plugins",{name:s.name,action:"check"}).then(refreshSoon);}
     key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied,pgd&&[pgd.status,pgd.id,pgd.items,pgd.error]]);if(key!==sigModal){var again=shownDetail===s.name&&host_.firstChild;sigModal=key;shownDetail=s.name;var hh=detailHTML(s);if(again)hh=hh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh;if(!again)focusFirst();}return;}
-  if(m!=="detail"&&m!=="health")shownDetail=null;
+  if(m!=="detail"&&m!=="health"&&m!=="settings")shownDetail=null;
   if(m==="create"){if(sigModal!=="create"){sigModal="create";host_.innerHTML=createHTML();initCreate();}return;}
+  if(m==="settings"){key="settings|"+JSON.stringify([S.config&&S.config.set,TL.mode,ui.setMore]);if(key!==sigModal){var sagain=shownDetail==="#settings"&&host_.firstChild;sigModal=key;shownDetail="#settings";var sh=settingsHTML();if(sagain)sh=sh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=sh;}return;}
   if(m==="help"){if(sigModal!=="help"){sigModal="help";host_.innerHTML=helpHTML();}return;}
   if(m==="health"){var t=S.tool;key="health|"+JSON.stringify([ui.health,t&&[t.id,t.status,t.pct,t.label,t.note],ui.report]);if(key!==sigModal){var hagain=shownDetail==="#health"&&host_.firstChild;sigModal=key;shownDetail="#health";var hh2=healthHTML();if(hagain)hh2=hh2.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh2;}return;}
   if(m==="rise"){riseModal(host_);return;}
@@ -1022,6 +1032,20 @@ function helpHTML(){
     row("Stuck?","Open Health. It fixes most things.")+
     '</div></div>';
 }
+function cfgIn(k,label,type){var c=S.config||{set:{},def:{}};return '<label class="field-row"><input data-cfg="'+k+'" type="'+(type||"text")+'" aria-label="'+label+'" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'+esc(c.def[k]||"")+'" value="'+esc(c.set[k]!=null?c.set[k]:"")+'"></label>';}
+function settingsHTML(){
+  var m=TL.mode||"often",off=(S.config&&S.config.set.SAMPLE_DATA)==="off";
+  function sg(act,items,cur){return '<div class="sgrp" role="group">'+items.map(function(i){return '<button data-act="'+act+'" data-v="'+i[0]+'" aria-pressed="'+(cur===i[0])+'">'+i[1]+'</button>';}).join("")+'</div>';}
+  var more=ui.setMore?'<div class="sset"><b>Updates</b><small>Forks can follow their own repo.</small><div class="srow">'+cfgIn("REPO","Repo")+cfgIn("BRANCH","Branch")+'</div></div>':'<button class="ghost" data-act="set-more" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">More</button>';
+  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Settings"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Settings</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
+    '<div style="display:flex;flex-direction:column;gap:18px">'+
+    '<div class="sset" style="border:0;padding:0"><b>Tulips</b>'+sg("set-tulip",[["often","Often"],["sometimes","Sometimes"],["never","Never"]],m)+'</div>'+
+    '<div class="sset"><b>Sample shops</b><small>Products and orders for new shop sites.</small>'+sg("set-sample",[["on","On"],["off","Off"]],off?"off":"on")+'</div>'+
+    '<div class="sset"><b>Zip folder</b><small>Pro plugins are picked up from here.</small>'+cfgIn("ZIPS_DEFAULT","Zip folder")+'</div>'+
+    '<div class="sset"><b>Test login</b><small>Used by new sites.</small><div class="srow">'+cfgIn("ADMIN_USER","User")+cfgIn("ADMIN_PASS","Password")+'</div></div>'+
+    more+
+    '<button class="ghost" data-act="set-reset" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">Back to defaults</button></div></div></div>';
+}
 function healthHTML(){
   var t=S.tool, h=ui.health, body="";
   if(!h){body='<div style="display:flex;gap:8px"><i class="skel" style="width:100%;height:50px"></i></div>';}
@@ -1056,6 +1080,8 @@ function updateSection(t){
 }
 function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(activeModal()==="health"){sigModal="";render();}else{sigHdr="";renderHeader();}}).catch(function(){});}
 
+function setCfg(k,v){api("/api/config",{key:k,value:v,reset:!v}).then(function(r){if(!r._ok)toast(r.error||"Didn’t save.");else toast("Saved.");refreshSoon();});}
+document.addEventListener("change",function(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute("data-cfg"))setCfg(t.getAttribute("data-cfg"),t.value.trim());});
 /* ---------- events ---------- */
 var cardTimer=null;
 function openDetail(n){ui.detail=n;ui.modal="detail";ui.confirmDel=false;ui.showLog=null;ui.copied=false;sigModal="";render();}
@@ -1089,7 +1115,7 @@ document.addEventListener("click",function(e){
     if(e.target!==b)return;
     if(ui.note){closeNote();return;}
     var vm=activeModal();
-    if(vm==="create"||vm==="health"||vm==="help"||(vm==="detail"&&!effBusy(site(ui.detail)||{})))closeModal();
+    if(vm==="create"||vm==="health"||vm==="settings"||vm==="help"||(vm==="detail"&&!effBusy(site(ui.detail)||{})))closeModal();
     return;
   }
   switch(a){
@@ -1122,6 +1148,11 @@ document.addEventListener("click",function(e){
     case "domains-unskip":api("/api/domains/unskip",{}).then(function(){ui.health=null;sigModal="";loadHealth();refreshSoon();});break;
     case "plug-check":api("/api/plugins",{name:name,action:"check"}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});break;
     case "plug-update":api("/api/plugins",{name:name,action:"update",id:b.getAttribute("data-id")}).then(function(r){if(!r._ok)toast(r.error||"Didn’t work.");refreshSoon();});break;
+    case "settings":ui.modal="settings";sigModal="";render();break;
+    case "set-more":ui.setMore=true;sigModal="";render();break;
+    case "set-tulip":TL.mode=b.getAttribute("data-v");tlSave();clearTimeout(TL.timer);if(TL.mode==="never"){TL.cur=null;$("tulip").innerHTML="";}else tlSchedule(2500);sigModal="";render();toast(TL.mode==="never"?"No more tulips.":TL.mode==="sometimes"?"Tulips, now and then.":"Tulips, often.");break;
+    case "set-sample":setCfg("SAMPLE_DATA",b.getAttribute("data-v")==="off"?"off":"");break;
+    case "set-reset":api("/api/config",{key:"all",reset:true}).then(function(){TL.mode="often";tlSave();toast("Back to defaults.");refreshSoon();});break;
     case "prep-go":ui.prepAsked=true;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
     case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;
@@ -1172,7 +1203,7 @@ document.addEventListener("keydown",function(e){
     if(ui.note){closeNote();return;}
     if(ui.q){ui.q="";sigHome="";render();return;}
     var m=activeModal();
-    if(m==="create"||m==="health"||m==="help"||m==="detail"&&!effBusy(site(ui.detail)||{}))closeModal();
+    if(m==="create"||m==="health"||m==="settings"||m==="help"||m==="detail"&&!effBusy(site(ui.detail)||{}))closeModal();
     else if(m==="rise"&&S.rise&&S.rise.status!=="stopped"&&S.rise.status==="running"){ui.riseHidden=S.rise.id;sigModal="";render();}
     return;
   }
