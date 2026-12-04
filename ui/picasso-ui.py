@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOME = os.path.expanduser("~")
@@ -76,6 +77,42 @@ def run(cmd, timeout=15, env=None):
         return 124, ""
     except Exception as e:  # noqa
         return 1, str(e)
+
+
+LATEST = {"v": ""}
+
+
+def _vkey(v):
+    try:
+        return tuple(int(x) for x in v.split("."))
+    except ValueError:
+        return ()
+
+
+def check_latest():
+    """Ask GitHub which picasso is newest. Quiet: any failure just means 'no news'."""
+    try:
+        req = urllib.request.Request("https://raw.githubusercontent.com/iShowkot/picasso/main/picasso",
+                                     headers={"User-Agent": "picasso-window"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            head = r.read(6000).decode("utf-8", "replace")
+        m = re.search(r'^VERSION="([^"]+)"', head, re.M)
+        if m:
+            LATEST["v"] = m.group(1)
+    except Exception:  # noqa
+        pass
+
+
+def latest_loop():
+    while True:
+        if not os.environ.get("PICASSO_NO_UPDATE_CHECK"):
+            check_latest()
+        time.sleep(3 * 3600)
+
+
+def newer_version():
+    cur, new = _vkey(picasso_version()), _vkey(LATEST["v"])
+    return LATEST["v"] if cur and new and new > cur else ""
 
 
 def picasso_version():
@@ -423,7 +460,7 @@ def state_json():
             jobs["rise"] = rise = None
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "tool": tool.to_json() if tool else None,
-               "domains": {"needed": domains_needed()}}
+               "domains": {"needed": domains_needed()}, "latest": newer_version()}
     return out
 
 
@@ -800,6 +837,7 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
+    threading.Thread(target=latest_loop, daemon=True).start()
     log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))
     try:
         httpd.serve_forever()
