@@ -540,7 +540,7 @@ function fillCreate(){
   var pl="";
   if(o.type==="wp"){
     var list=products||PLUGIN_FALLBACK.map(function(p){return {key:p[0],label:p[1],where:"",missing:false};});
-    pl='<div style="display:flex;flex-direction:column;gap:10px;padding:0 8px"><div class="opt-h"><span class="opt-l">Plugins to install</span><span class="sub">'+(o.plugins.length?o.plugins.length+" selected":"None. A clean site")+'</span></div><div class="pills">'+
+    pl='<div style="display:flex;flex-direction:column;gap:10px;padding:0 8px"><div class="opt-h"><span class="opt-l">Select plugins</span><span class="sub">'+(o.plugins.length?o.plugins.length+" selected":"")+'</span></div><div class="pills">'+
       (products===null&&!DEMO_LOADED?'<i class="skel"></i><i class="skel"></i><i class="skel"></i>':list.map(function(p){var on=o.plugins.indexOf(p.key)>=0;return '<button class="mini '+(on?'wbtn':'glass')+'" data-act="plugin" data-k="'+esc(p.key)+'" aria-pressed="'+on+'"'+(p.missing?' title="'+esc(p.where.replace("NOT FOUND","zip not found in Downloads"))+'"':'')+'>'+esc(p.label)+(p.missing?" ·":"")+'</button>';}).join(""))+'</div></div>';
     if(products===null&&!ui.triedP){ui.triedP=true;loadProducts();}
   }
