@@ -183,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             DispatchQueue.main.async {
                 if let r = resp as? HTTPURLResponse, r.statusCode == 200 {
                     self.misses = 0
+                    // the server was restarted (an update): its address or token changed, so load the new page
+                    if let cur = self.web.url, cur.host == "127.0.0.1", let want = serverURL(), cur != want {
+                        self.web.load(URLRequest(url: want))
+                    }
                 } else {
                     self.misses += 1
                     if self.misses >= 2 { self.connect() }
