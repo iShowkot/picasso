@@ -473,7 +473,7 @@ function cardHTML(s,i){
   var big=i===0, eb=effBusy(s), asleep=s.awake===false, dim=!matches(s), hit=!!ui.q&&!dim;
   var fs=big?22:18, pad=big?26:22, h=big?68:58, gap=big?14:12, ds=big?11:10;
   var dot=eb==="waking"?"var(--live)":asleep?"var(--idle)":"var(--live)";
-  var glow=asleep||eb==="waking"&&false?"none":(eb==="waking"?"0 0 10px var(--live)":"0 0 10px var(--live)");
+  var glow="none";
   var anim=eb==="waking"?"pulse 1s ease-in-out infinite":"none";
   var spans="";
   if(eb==="waking")spans='<span class="wb" style="border-radius:999px;--wd:2.4s"></span>';
@@ -530,7 +530,7 @@ function detailHTML(s){
   else if(eb==="burning")fx='<div class="wb red" style="border-radius:36px;--wd:1.1s"></div>';
   var dying=eb==="burning";
   var dotc=eb==="waking"?"var(--live)":asleep?"var(--idle)":"var(--live)";
-  var dotg=asleep&&eb!=="waking"?"none":"0 0 12px "+dotc;
+  var dotg="none";
   var state=eb==="building"?"Still being built":eb==="waking"?"Waking up":eb==="sleeping"?"Going to sleep":eb==="burning"?"Deleting":asleep?"Asleep":"Awake";
   var nm=esc(s.name);
   var foot;
