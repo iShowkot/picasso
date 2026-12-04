@@ -147,6 +147,12 @@ button svg{width:18px;height:18px}
 @media (prefers-reduced-motion:reduce){.seg b{transition:none}}
 .pgx{position:relative;align-self:stretch;height:46px;border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 1px 3px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.05)}
 .pgx .pl{position:absolute;top:0;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:15px;font-weight:500;color:#fff;white-space:nowrap}
+.pgx .lb{display:inline-flex;align-items:baseline}
+.pgx .dots{display:inline-flex;gap:3px;margin-left:5px;font-weight:inherit}
+.pgx .dots i{width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.25;animation:beep 1.3s ease-in-out infinite;transform:translateY(-1px)}
+.pgx .dots i:nth-child(2){animation-delay:.22s}.pgx .dots i:nth-child(3){animation-delay:.44s}
+@keyframes beep{0%,60%,100%{opacity:.25;transform:translateY(-1px) scale(.85)}25%{opacity:1;transform:translateY(-1px) scale(1.15)}}
+@media (prefers-reduced-motion:reduce){.pgx .dots i{animation:none;opacity:.7}}
 .pgx .pl span:last-child{font-variant-numeric:tabular-nums;opacity:.8}
 .pgx .pf{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:linear-gradient(90deg,#E4F58A,#B5E04F 55%,#8FCB3D);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(70,120,10,.35);transition:width .7s cubic-bezier(.3,.7,.2,1),box-shadow .7s}
 .pgx.cur .pf{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 4px rgba(70,120,10,.3),0 0 18px rgba(190,255,80,.5),0 0 5px rgba(210,255,120,.8)}
@@ -891,7 +897,7 @@ function riseHTML(r,kind){
   if(kind==="run"){
     return '<div class="veil nv"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
       '<div class="didyou" style="font-size:13px;color:var(--text2);margin:6px 0 -4px">Did you know?</div>'+'<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
-      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span id="rfact">Starting</span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span id="rfact2">Starting</span><span id="rpc2">0%</span></div></div></div></div></div>'+
+      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px;text-decoration:none">Stop and remove</button></div>')+'</div></div>';
   }
   if(kind==="ok"){
