@@ -32,6 +32,7 @@ DNS_PORT = "53535"
 IDLE_AFTER_BEAT = 45      # seconds without a heartbeat (after the first one) before we quit
 IDLE_BEFORE_BEAT = 240    # grace for the window to open the first time
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+RESERVED = ("router", "picasso")
 
 TOKEN = os.environ.get("PICASSO_UI_TOKEN") or secrets.token_hex(12)
 STARTED = time.time()
@@ -117,6 +118,19 @@ def read_sites():
         out.append({"name": name, "type": d.get("TYPE"), "url": url, "friendly": bool(host),
                     "port": d.get("PORT", ""), "token": d.get("TOKEN", "")})
     return out
+
+
+def building_elsewhere(name):
+    """True while a `picasso rise` for this site is still running (started here or in Terminal)."""
+    try:
+        with open(os.path.join(SITES, name, ".building")) as f:
+            pid = int(f.read().strip() or 0)
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def site_by_name(name):
@@ -401,7 +415,7 @@ def state_json():
                     err = msg
                 else:
                     quick_errors.pop(s["name"], None)
-            if building == s["name"]:
+            if building == s["name"] or (not busy and building_elsewhere(s["name"])):
                 busy = "building"
             sites.append({"name": s["name"], "type": s["type"], "url": s["url"], "friendly": s["friendly"],
                           "awake": awake, "busy": busy, "error": err})
@@ -483,14 +497,19 @@ def setup_domains():
 def start_rise(opts):
     name = str(opts.get("name", "")).strip()
     kind = opts.get("type")
-    if not NAME_RE.match(name):
-        return 400, {"error": "Use lowercase letters, numbers and dashes only."}
+    if not NAME_RE.match(name) or name.endswith("-") or len(name) > 40:
+        return 400, {"error": "Use lowercase letters, numbers and dashes only (up to 40, no dash at the end)."}
+    if name in RESERVED:
+        return 400, {"error": "That name is reserved. Pick another."}
     if kind not in ("jm", "wp"):
         return 400, {"error": "Choose Joomla or WordPress."}
     with state_lock:
         cur = jobs["rise"]
         if cur and cur.status == "running":
             return 409, {"error": "Picasso is already building '%s'." % cur.name}
+        for other in read_sites():
+            if building_elsewhere(other["name"]):
+                return 409, {"error": "Picasso is already building '%s'." % other["name"]}
         if os.path.exists(os.path.join(SITES, name)):
             return 409, {"error": "A site called '%s' already exists." % name}
         cmd = [BIN, "rise", kind, name, "--no-ask", "--no-open"]
@@ -530,6 +549,8 @@ def start_quick(name, action):
             return 404, {"error": "No such site."}
         cur = jobs["rise"]
         if cur and cur.status == "running" and cur.name == name:
+            return 409, {"error": "That site is still being built."}
+        if building_elsewhere(name):
             return 409, {"error": "That site is still being built."}
         if name in quick:
             return 409, {"error": "Already working on it."}

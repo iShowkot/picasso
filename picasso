@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.1"
+VERSION="1.9.2"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -281,8 +281,14 @@ their Pro zip. Joomla always installs SP Page Builder Free+Pro and EasyStore Fre
 H
 }
 
-check_name() {
+check_name() {  # for new sites: strict
   [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "Site names: lowercase letters, numbers and dashes only (got '$1')."
+  [[ "$1" != *- ]] || die "Site names can't end with a dash (got '$1')."
+  [ "${#1}" -le 40 ] || die "Site names can be up to 40 characters."
+  case "$1" in router|picasso) die "'$1' is reserved for picasso itself. Pick another name." ;; esac
+}
+safe_name() {  # for existing sites: only refuse anything that could point outside the sites folder (.., /, spaces)
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [[ "$1" != *..* ]] || die "'$1' isn't a site name. Try: picasso roll"
 }
 
 install_docker() {
@@ -535,7 +541,7 @@ expand_list() {
 
 site_dir() { echo "$SITES/$1"; }
 site_get() { grep "^$2=" "$(site_dir "$1")/.picasso" 2>/dev/null | head -1 | cut -d= -f2-; }
-need_site() { [ -d "$(site_dir "$1")" ] || die "No site called '$1'. Try: picasso roll"; }
+need_site() { safe_name "$1"; [ -d "$(site_dir "$1")" ] || die "No site called '$1'. Try: picasso roll"; }
 dc() { local n="$1"; shift; (cd "$(site_dir "$n")" && docker compose -p "picasso-$n" "$@"); }
 
 used_ports() { cat "$SITES"/*/.picasso 2>/dev/null | grep '^PORT=' | cut -d= -f2; }
@@ -684,9 +690,16 @@ cmd_rise() {
   ui_begin "Rising $name · $kind" "$(rise_weight "$type")" "$name"
   RISE_NAME="$name"; trap rise_stopped INT
   ui_step "Checking Docker" 3; ensure_docker
-  local dir port; dir="$(site_dir "$name")"; port="$(next_port)"
-  mkdir -p "$dir"
-  local token host=""; token="$(new_token)"
+  local dir port; dir="$(site_dir "$name")"
+  local token host="" lk="$SITES/.portlock" tries=0; token="$(new_token)"
+  mkdir -p "$SITES"
+  # Claim the port and the name together, so two rises at once (window + Terminal) can't pick the same port.
+  until mkdir "$lk" 2>/dev/null; do sleep 0.1; tries=$((tries + 1)); [ $tries -gt 100 ] && rmdir "$lk" 2>/dev/null; done
+  [ -e "$dir" ] && { rmdir "$lk" 2>/dev/null; die "'$name' already exists. Burn it first: picasso burn $name"; }
+  port="$(next_port)"; mkdir -p "$dir"
+  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=\n' "$type" "$port" "$token" > "$dir/.picasso"
+  echo "$$" > "$dir/.building"   # lets the window show "building" for a rise started here
+  rmdir "$lk" 2>/dev/null
   ui_step "Setting up the address" 2
   setup_domains && host="$name.$DOMAIN"
   printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=%s\n' "$type" "$port" "$token" "$host" > "$dir/.picasso"
@@ -702,8 +715,10 @@ max_input_time=600
 max_input_vars=10000
 INI
   if ! "rise_$type" "$name" "$port"; then
+    rm -f "$dir/.building"
     trap - INT; UI_DEPTH=1; ui_end fail; rise_offer_burn "$name"; exit 1
   fi
+  rm -f "$dir/.building"
   ui_step "Opening the site" 1; open_site "$name"
   trap - INT; RISE_NAME=""
   ui_end ok
@@ -748,6 +763,7 @@ rise_offer_burn() {  # name -> after a failed or stopped rise, offer to remove t
 
 rise_stopped() {  # Ctrl+C during rise
   trap - INT
+  [ -n "${RISE_NAME:-}" ] && rm -f "$(site_dir "$RISE_NAME")/.building"
   UI_DEPTH=1; ui_end fail "Stopped (Ctrl+C) at: $UI_LABEL"
   rise_offer_burn "$RISE_NAME"; exit 130
 }
