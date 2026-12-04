@@ -102,6 +102,7 @@ button svg{width:18px;height:18px}
 .field-row.err{border-color:rgba(255,154,146,.7)}
 .field-row .copy{margin-left:auto;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:15px;font-weight:500;min-height:44px;padding:0 20px}
 .field-row input{flex:1;min-width:0;background:transparent;border:0;color:#fff;font-size:17px;font-family:inherit;outline:none}
+#cnrow{cursor:text}
 .field-row label{font-size:16px;color:var(--text2)}
 .sub{font-size:13px;color:var(--text2)}
 .err-t{font-size:13px;color:var(--danger);padding-left:26px;margin-top:-12px}
@@ -670,6 +671,8 @@ function openSite(n){var s=site(n);api("/api/open",{name:n,where:"site"});toast(
 function openAdmin(n){api("/api/open",{name:n,where:"admin"});toast("Opening "+n+" and signing you in…");}
 
 document.addEventListener("click",function(e){
+  var fr=e.target.closest&&e.target.closest("#cnrow");
+  if(fr&&e.target.id!=="cn"){var ci=$("cn");if(ci){e.preventDefault();ci.focus();try{ci.setSelectionRange(0,0);}catch(_){}}return;}
   var b=e.target.closest("[data-act]"); if(!b||b.disabled)return;
   var a=b.dataset.act, name=b.dataset.name;
   if(a==="veil"){
