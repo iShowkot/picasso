@@ -213,7 +213,7 @@ button svg{width:18px;height:18px}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ---------- empty / gate / banner / search ---------- */
-.center{max-width:480px;margin:9vh auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px;padding:40px 36px;border-radius:36px}
+.center{max-width:420px;margin:12vh auto 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:44px 36px 40px;border-radius:36px}.center .big{margin-top:10px}
 .center h2{font-size:34px;font-weight:300;letter-spacing:-.03em}
 .center p{font-size:16px;line-height:1.5;color:var(--text2)}
 .banner{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;border-radius:28px;padding:14px 22px;margin:0 auto 6px;max-width:760px;font-size:14.5px;line-height:1.45;color:var(--text2)}
@@ -672,7 +672,7 @@ function renderMain(){
   var shown=S.sites.filter(function(s){return !gone(s);});
   if(!shown.length){
     ui.layoutKey=null;
-    main.innerHTML=h+'<div class="glass center"><h2>No sites yet</h2><p>Make a throwaway Joomla or WordPress site in a few clicks. It lives on this Mac and goes away when you delete it.</p><button class="wbtn big" data-act="new">Create your first site</button></div>';
+    main.innerHTML=h+'<div class="glass center"><h2>No sites yet</h2><p>Joomla or WordPress, ready in minutes.</p><button class="wbtn big" data-act="new">Create a site</button></div>';
     return;
   }
   var list=shown.slice().sort(function(a,b){return a.name<b.name?-1:1;});
