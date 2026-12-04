@@ -100,8 +100,10 @@ button svg{width:18px;height:18px}
 .dlg.glass,.dlg .glass{-webkit-backdrop-filter:none;backdrop-filter:none}
 .dlg .glass{background:rgba(255,255,255,.07)}
 .dlg .glass:hover:not(:disabled){background:rgba(255,255,255,.13)}
-.dlg{position:relative;width:540px;max-width:100%;max-height:calc(100vh - max(20px,13vh) - 20px);overflow-y:auto;border-radius:36px;padding:32px;display:flex;flex-direction:column;gap:22px;animation:dlgin .3s cubic-bezier(.2,.7,.2,1) both}
+.dlg{position:relative;width:540px;max-width:100%;max-height:var(--dh);overflow-y:auto;border-radius:36px;padding:32px;display:flex;flex-direction:column;gap:22px;animation:dlgin .3s cubic-bezier(.2,.7,.2,1) both}
 .dlg::-webkit-scrollbar{width:0}
+:root{--dh:calc(100vh - max(20px,13vh) - 20px)}
+@media (max-height:640px){:root{--dh:calc(100vh - 40px)}.veil{padding-top:20px!important}}
 .row-top{display:flex;align-items:center;justify-content:space-between}
 .kind{border:1px solid rgba(255,255,255,.45);border-radius:999px;font-size:14px;padding:7px 18px}
 .title{display:flex;align-items:center;gap:14px}
@@ -115,7 +117,7 @@ button svg{width:18px;height:18px}
 .field-row label{font-size:16px;color:var(--text2)}
 .sub{font-size:13px;color:var(--text2)}
 .err-t{font-size:13px;color:var(--danger);padding-left:26px;margin-top:-12px}
-.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--glassLine);padding-top:18px;margin-top:4px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--glassLine);padding-top:18px;margin-top:4px}
 .foot.stick{position:sticky;bottom:-32px;margin:0 -32px -32px;padding:14px 32px 32px;background:linear-gradient(180deg,rgba(14,13,18,0),rgba(14,13,18,.9) 35%);border-top:0;justify-content:flex-end}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .pills2{display:flex;gap:10px}
@@ -257,7 +259,7 @@ body.app .search{top:110px}
 .toast .tl{display:none;width:24px;height:24px;flex:none}
 .toast.tulip .tk{display:none}
 .toast.tulip .tl{display:block}
-.toast.tulip{box-shadow:0 0 0 1px rgba(255,120,190,.45),0 0 24px rgba(255,100,175,.2)}
+.toast.tulip{box-shadow:none;border-color:transparent}
 .toast.tulip.show .tb{transform-box:fill-box;transform-origin:50% 100%;animation:tbloom .8s cubic-bezier(.2,1.4,.3,1) both}
 @keyframes tbloom{from{transform:scale(.2) rotate(-10deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 .toast.tulip.dim .tb{filter:saturate(.45) opacity(.8)}
@@ -290,7 +292,7 @@ body.app .search{top:110px}
 .mbar{height:8px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:8px 0 2px}
 .mbar i{display:block;height:100%;width:0;background:#fff;border-radius:999px;transition:width .6s}
 
-@media (max-width:640px){header,main{padding-left:18px;padding-right:18px}.dlg{padding:24px}.foot.stick{margin:0 -24px -24px;padding:14px 24px 24px;bottom:-24px}}
+@media (max-width:640px){.foot>div{flex-wrap:wrap;justify-content:flex-end}header,main{padding-left:18px;padding-right:18px}.dlg{padding:24px}.foot.stick{margin:0 -24px -24px;padding:14px 24px 24px;bottom:-24px}}
 @media (prefers-reduced-motion:reduce){.float,.pbar::after,.zz,.caret,.card::after{animation:none!important}.card:hover{transform:none}.wb{animation-duration:.01s}}
 </style>
 </head>
@@ -650,10 +652,11 @@ function tlBloom(){
   if(tlBusy()){tlSchedule(TL.arrive?2500:8000);return;}
   var arrival=!!TL.arrive,W=innerWidth,H=innerHeight,order=TANCH.slice().sort(function(){return Math.random()-.5;}),pick=null;
   var sc=Math.max(W/1280,H/800),ox=(W-1280*sc)/2,oy=(H-800*sc)/2;
-  for(var i=0;i<order.length&&!pick;i++){var x=Math.round(ox+order[i][0]*sc),y=Math.round(oy+order[i][1]*sc);if(x>40&&x<W-40&&tlFree(x,y))pick=[x,y];}
+  var pL=Math.max(.1,Math.min(.85,.35+.14*TL.bias)),letter=arrival?TL.bias>-2:(TL.nextLetter||Math.random()<pL);
+  /* the whole tulip, and its letter button, must fit inside a small window */
+  for(var i=0;i<order.length&&!pick;i++){var x=Math.round(ox+order[i][0]*sc),y=Math.round(oy+order[i][1]*sc);if(x>=70&&x<=W-(letter?88:50)&&y>=(letter?112:90)&&y<=H-24&&tlFree(x,y))pick=[x,y];}
   if(!pick){tlSchedule(arrival?3000:10000);return;}
   TL.arrive=false;
-  var pL=Math.max(.1,Math.min(.85,.35+.14*TL.bias)),letter=arrival?TL.bias>-2:(TL.nextLetter||Math.random()<pL);
   TL.nextLetter=false;TL.shown=true;
   var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches,stay=letter?30000:11000,el=$("tulip");
   var cur=TL.cur={opened:false,letter:letter};
@@ -848,7 +851,7 @@ function detailHTML(s){
 var PLUGIN_FALLBACK=[["kirki-ecommerce","Kirki eCommerce"],["tutor","Tutor LMS + Pro"],["kirki","Kirki + Pro"],["growfund","Growfund + Pro"],["fluent-cart","FluentCart"],["woocommerce","WooCommerce"],["surecart","SureCart"]];
 function createHTML(){
   var o=ui.newOpts;
-  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="New site" style="min-height:min(470px,calc(100vh - 40px));max-height:min(740px,calc(100vh - 40px))">'+
+  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="New site" style="min-height:min(470px,var(--dh));max-height:min(740px,var(--dh))">'+
     '<div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">New site</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
     '<div class="field-row" id="cnrow"><label for="cn">Name</label><input id="cn" aria-label="Site name" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="client-demo" value="'+esc(o.name)+'"></div>'+
     '<div class="err-t" id="cerr" role="alert" style="display:none"></div>'+
