@@ -964,7 +964,10 @@ function createSite(){
   var o=ui.newOpts, n=cleanName();
   if(!n||$("cgo").getAttribute("aria-disabled")==="true")return;
   $("cgo").style.pointerEvents="none";
-  api("/api/rise",{name:n,type:o.type,plugins:o.type==="wp"?o.plugins:[],shop:o.type==="wp"?(hasShop(o)&&o.shop):o.shop,bare:o.type==="jm"&&o.bare}).then(function(r){
+  var go=function(){return api("/api/rise",{name:n,type:o.type,plugins:o.type==="wp"?o.plugins:[],shop:o.type==="wp"?(hasShop(o)&&o.shop):o.shop,bare:o.type==="jm"&&o.bare});};
+  /* Nicer addresses are the default: the first time, ask the Mac for its password once, then build. If it is declined the site just uses localhost. */
+  var pre=(S.domains&&S.domains.needed&&!ui.skipBusy)?api("/api/domains/setup",{}).then(function(r){if(!r.ok&&r.message&&!/Cancel/i.test(r.message))toast(r.message);sigHome="";}).catch(function(){}):Promise.resolve();
+  pre.then(go).then(function(r){
     if(!r._ok){toast(r.error||"Couldn’t start.");validateName();return;}
     if(r.queued){ui.modal=null;sigModal="";toast(n+" is next. It starts when "+r.after+" is ready.");refreshSoon();return;}
     ui.modal=null;ui.riseHidden=null;sigModal="";refreshSoon();
