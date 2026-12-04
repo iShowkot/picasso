@@ -333,13 +333,14 @@ document.addEventListener("mouseover",function(e){
   fit();window.addEventListener("resize",fit);
   function frame(){
     var now=performance.now();cx.setTransform(dpr,0,0,dpr,0,0);if(box)cx.clearRect(box[0],box[1],box[2]-box[0],box[3]-box[1]);box=null;
-    while(pts.length&&now-pts[0].t>600)pts.shift();
+    while(pts.length&&now-pts[0].t>700)pts.shift();
     var n=pts.length;
+    function sm(k){var s=0,x=0,y=0,j,m;for(j=-2;j<=2;j++){m=pts[Math.max(0,Math.min(n-1,k+j))];x+=m.x;y+=m.y;s++;}return{x:x/s,y:y/s};}
     if(n>2){  // one smooth, tapering ribbon filled with a single fade, so no dots where pieces would overlap
       var L=[],R=[],i,p,a,b,dx,dy,len,nx,ny,w,age;
       for(i=0;i<n;i++){
-        p=pts[i];a=pts[Math.max(0,i-1)];b=pts[Math.min(n-1,i+1)];dx=b.x-a.x;dy=b.y-a.y;len=Math.sqrt(dx*dx+dy*dy)||1;
-        nx=-dy/len;ny=dx/len;age=Math.min(1,(now-p.t)/600);w=.3+2.4*Math.pow(1-age,1.3);
+        p=sm(i);a=sm(Math.max(0,i-1));b=sm(Math.min(n-1,i+1));dx=b.x-a.x;dy=b.y-a.y;len=Math.sqrt(dx*dx+dy*dy)||1;
+        nx=-dy/len;ny=dx/len;age=Math.min(1,(now-pts[i].t)/700);w=.4+3.4*Math.pow(1-age,1.1)*Math.sin(Math.min(1,(i+1)/Math.max(6,n*.35))*1.5708);
         L.push([p.x+nx*w,p.y+ny*w]);R.push([p.x-nx*w,p.y-ny*w]);
       }
       cx.beginPath();cx.moveTo(L[0][0],L[0][1]);
@@ -347,10 +348,10 @@ document.addEventListener("mouseover",function(e){
       cx.lineTo(L[n-1][0],L[n-1][1]);cx.lineTo(R[n-1][0],R[n-1][1]);
       for(i=n-2;i>0;i--)cx.quadraticCurveTo(R[i][0],R[i][1],(R[i][0]+R[i-1][0])/2,(R[i][1]+R[i-1][1])/2);
       cx.lineTo(R[0][0],R[0][1]);cx.closePath();
-      var bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;for(i=0;i<n;i++){bx0=Math.min(bx0,L[i][0],R[i][0]);by0=Math.min(by0,L[i][1],R[i][1]);bx1=Math.max(bx1,L[i][0],R[i][0]);by1=Math.max(by1,L[i][1],R[i][1]);}box=[bx0-4,by0-4,bx1+4,by1+4];
+      var bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;for(i=0;i<n;i++){bx0=Math.min(bx0,L[i][0],R[i][0]);by0=Math.min(by0,L[i][1],R[i][1]);bx1=Math.max(bx1,L[i][0],R[i][0]);by1=Math.max(by1,L[i][1],R[i][1]);}box=[bx0-24,by0-24,bx1+24,by1+24];
       var t0=pts[0],t1=pts[n-1],g=cx.createLinearGradient(t0.x,t0.y,t1.x,t1.y);
-      g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(1,"rgba(255,255,255,.22)");
-      cx.fillStyle=(Math.abs(t1.x-t0.x)+Math.abs(t1.y-t0.y)>2)?g:"rgba(255,255,255,.1)";cx.fill();
+      g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(.5,"rgba(255,255,255,.07)");g.addColorStop(1,"rgba(255,255,255,.15)");
+      cx.shadowColor="rgba(255,255,255,.35)";cx.shadowBlur=12;cx.fillStyle=(Math.abs(t1.x-t0.x)+Math.abs(t1.y-t0.y)>2)?g:"rgba(255,255,255,.08)";cx.fill();cx.shadowBlur=0;
     }
     if(pts.length)requestAnimationFrame(frame);else{run=false;cx.clearRect(0,0,innerWidth,innerHeight);}
   }
