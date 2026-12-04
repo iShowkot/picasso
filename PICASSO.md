@@ -68,6 +68,7 @@ picasso scorch              # burn ALL sites (asks: type SCORCH)
 picasso ui [--no-window|--stop]    # the picasso window (also: window). Starts the local server, builds/opens Picasso.app
 picasso fix                        # Docker, address router and auto-restart healthy again (used by the window's Health page)
 picasso products                   # key|label|where, one per line: what the plugin list offers (used by the window)
+                                   #   the window server scans at start and keeps the result; New site shows it at once and re-checks quietly
 picasso doctor                     # check the .picasso address chain; report in ~/.picasso/logs/doctor.log
 picasso stock <name> [--no-orders]  # WordPress: US store setup + sample products and orders, on an existing site
 picasso preset [name] [a,b] # list / show / save a plugin list, used as @name

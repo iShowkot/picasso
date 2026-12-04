@@ -511,7 +511,7 @@ def state_json():
     return out
 
 
-def products():
+def scan_products():
     rc, out = run([BIN, "products"], timeout=25)
     items = []
     if rc == 0:
@@ -520,6 +520,46 @@ def products():
             if len(p) >= 3 and re.match(r"^[a-z0-9-]+$", p[0]):
                 items.append({"key": p[0], "label": p[1], "where": p[2], "missing": "NOT FOUND" in p[2]})
     return items
+
+
+# The plugin list scans Downloads for zips, which takes a few seconds. Scan behind the scenes
+# (at start, then again when asked and the last scan is old) and always answer from the last scan.
+prod_cache = {"items": None, "t": 0.0, "busy": False}
+prod_lock = threading.Lock()
+
+
+def refresh_products():
+    with prod_lock:
+        if prod_cache["busy"]:
+            return
+        prod_cache["busy"] = True
+    try:
+        items = scan_products()
+        with prod_lock:
+            if items or prod_cache["items"] is None:
+                prod_cache["items"] = items
+            prod_cache["t"] = time.time()
+    finally:
+        with prod_lock:
+            prod_cache["busy"] = False
+
+
+def products():
+    with prod_lock:
+        items, age, busy = prod_cache["items"], time.time() - prod_cache["t"], prod_cache["busy"]
+    if items is None:  # no scan finished yet: wait for the warm-up scan (or run it)
+        if not busy:
+            refresh_products()
+        end = time.time() + 25
+        while time.time() < end:
+            with prod_lock:
+                if prod_cache["items"] is not None and not prod_cache["busy"]:
+                    return prod_cache["items"]
+            time.sleep(0.1)
+        return []
+    if age > 15 and not busy:
+        threading.Thread(target=refresh_products, daemon=True).start()
+    return items or []
 
 
 def health():
@@ -1014,6 +1054,7 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
+    threading.Thread(target=refresh_products, daemon=True).start()
     threading.Thread(target=plugins_loop, daemon=True).start()
     threading.Thread(target=latest_loop, daemon=True).start()
     log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))
