@@ -139,6 +139,13 @@ button svg{width:18px;height:18px}
 .look ul{padding-left:18px;margin-top:4px}
 .link{color:var(--text2);font-size:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.3);padding:8px}
 .link:hover{color:#fff}
+.helpbtn{position:fixed;right:28px;bottom:28px;z-index:12;width:48px;height:48px;border-radius:50%;font-size:20px;font-weight:500;display:flex;align-items:center;justify-content:center;padding:0}
+.helpbtn:hover{background:var(--glassHi)}
+.gsec{border-top:1px solid var(--glassLine);padding-top:16px}
+.gsec h3{font-size:15px;font-weight:600;margin-bottom:8px}
+.gsec ul{list-style:none;display:flex;flex-direction:column;gap:7px}
+.gsec li{font-size:14.5px;line-height:1.45;color:var(--text2)}
+.gsec li b{color:#fff;font-weight:500}
 .livepill{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:12;height:52px;border-radius:999px;padding:0 24px;display:flex;align-items:center;gap:12px;font-size:15px}
 .spin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.2);border-top-color:#fff;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -211,6 +218,7 @@ body.app .search{top:110px}
 </div>
 <div id="search"></div>
 <div id="modal"></div>
+<button class="glass helpbtn" data-act="help" aria-label="Help and guide" title="Help">?</button>
 <div id="live"></div>
 <div class="glass toast" id="toast" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g></svg><span id="toastt" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span></div>
 <div class="lost" id="lost"><div class="glass"><h2>Picasso went quiet</h2><p>This window lost its connection. Close it and open Picasso again, or run <b>picasso ui</b> in Terminal.</p></div></div>
@@ -420,6 +428,7 @@ function onWoke(s){
 
 /* ---------- routing ---------- */
 function activeModal(){
+  if(ui.modal==="help")return "help";
   if(!S||S.docker!=="running")return null;
   if(S.rise&&ui.riseHidden!==S.rise.id&&ui.modal!=="health")return "rise";
   return ui.modal;
@@ -505,6 +514,7 @@ function renderModal(){
   if(!m){sigModal="";if(host_.innerHTML)host_.innerHTML="";return;}
   if(m==="detail"){var s=site(ui.detail);if(!s){closeModal();return;}key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied]);if(key!==sigModal){sigModal=key;host_.innerHTML=detailHTML(s);focusFirst();}return;}
   if(m==="create"){if(sigModal!=="create"){sigModal="create";host_.innerHTML=createHTML();initCreate();}return;}
+  if(m==="help"){if(sigModal!=="help"){sigModal="help";host_.innerHTML=helpHTML();}return;}
   if(m==="health"){var t=S.tool;key="health|"+JSON.stringify([ui.health,t&&[t.id,t.status,t.pct,t.label,t.note],ui.report]);if(key!==sigModal){sigModal=key;host_.innerHTML=healthHTML();}return;}
   if(m==="rise"){riseModal(host_);return;}
 }
@@ -666,6 +676,16 @@ function updateRun(r){
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
 
 /* ---------- health ---------- */
+function helpHTML(){
+  function sec(t,items){return '<div class="gsec"><h3>'+t+'</h3><ul>'+items.map(function(i){return '<li>'+i+'</li>';}).join("")+'</ul></div>';}
+  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Guide"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Guide</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
+    '<div class="sub" style="font-size:15px">picasso makes WordPress and Joomla sites on your Mac, for testing. Each site lives in Docker, so nothing touches your Mac itself.</div>'+
+    sec("Make a site",['Press <b>+ Add</b>, type a name, choose <b>WordPress</b> or <b>Joomla</b>.','For WordPress, tap the plugins you want under <b>Select plugins</b>. <b>Customize</b> has the shop and bare options.','Watch the progress bar. You can close the window; the site keeps building and waits in a small pill at the bottom.'])+
+    sec("Use a site",['Tap a site for its details: <b>Open site</b>, <b>Open admin</b> (already signed in), the address, and the build log.','<b>Sleep</b> (the moon icon) stops a site and frees memory. Double-click a sleeping site to wake it.','<b>Delete site</b> removes it for good, with its files and database.','With more than 10 sites, just start typing to search.'])+
+    sec("Before it works",['<b>Docker Desktop</b> must be installed and running. picasso tells you if it isn’t.','Plugins come from zip files in your <b>Downloads</b> folder. A small dot on a plugin means its zip wasn’t found.','Addresses like <b>blog.picasso</b> need a one-time Mac password. Without it, sites open at localhost.'])+
+    sec("When something is off",['<b>Health</b> checks Docker and addresses, fixes what it can, updates picasso, and makes a report for whoever helps you.','Same sites, two ways in: this window or Terminal (<b>picasso rise</b>, <b>sleep</b>, <b>wake</b>, <b>burn</b>, <b>update</b>).'])+
+    '</div></div>';
+}
 function healthHTML(){
   var t=S.tool, h=ui.health, body="";
   if(!h){body='<div style="display:flex;gap:8px"><i class="skel" style="width:100%;height:50px"></i></div>';}
@@ -708,7 +728,7 @@ document.addEventListener("click",function(e){
   if(a==="veil"){
     if(e.target!==b)return;
     var vm=activeModal();
-    if(vm==="create"||vm==="health"||(vm==="detail"&&!effBusy(site(ui.detail)||{})))closeModal();
+    if(vm==="create"||vm==="health"||vm==="help"||(vm==="detail"&&!effBusy(site(ui.detail)||{})))closeModal();
     return;
   }
   switch(a){
@@ -753,6 +773,7 @@ document.addEventListener("click",function(e){
     case "fail-log":
       if(ui.showLog){ui.showLog=null;sigModal="";render();}
       else api("/api/log?name="+encodeURIComponent(name)).then(function(r){ui.showLog=r.text||"No details.";sigModal="";render();});break;
+    case "help":ui.modal="help";sigModal="";render();break;
     case "health":ui.modal="health";ui.health=null;ui.report=null;sigModal="";render();loadHealth();break;
     case "fix-docker":api("/api/docker/start",{});toast("Starting Docker…");setTimeout(loadHealth,6000);break;
     case "fix-fix":api("/api/fix",{}).then(function(){refreshSoon();});break;
@@ -774,7 +795,7 @@ document.addEventListener("keydown",function(e){
   if(e.key==="Escape"){
     if(ui.q){ui.q="";sigHome="";render();return;}
     var m=activeModal();
-    if(m==="create"||m==="health"||m==="detail"&&!effBusy(site(ui.detail)||{}))closeModal();
+    if(m==="create"||m==="health"||m==="help"||m==="detail"&&!effBusy(site(ui.detail)||{}))closeModal();
     else if(m==="rise"&&S.rise&&S.rise.status!=="stopped"&&S.rise.status==="running"){ui.riseHidden=S.rise.id;sigModal="";render();}
     return;
   }
