@@ -4,9 +4,8 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.65"
+VERSION="1.9.66"
 PICASSO_HOME="$HOME/.picasso"
-GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
 ADMIN_USER="admin"
@@ -15,6 +14,24 @@ ADMIN_MAIL="admin@example.com"
 START_PORT=8081
 PRESETS="$PICASSO_HOME/presets"
 PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; NOOPEN="${PICASSO_NOOPEN:-0}"
+
+# ---------- settings: ~/.picasso/config (optional; with no file everything below is the built-in default) ----------
+# One KEY=value per line. Only these keys count, and values may only use letters, digits and . _ @ # : / + % ~ -
+CONFIG="$PICASSO_HOME/config"
+CONFIG_KEYS="REPO BRANCH ZIPS_DEFAULT ADMIN_USER ADMIN_PASS ADMIN_MAIL SAMPLE_DATA"
+REPO="iShowkot/picasso"; BRANCH="main"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
+cfg_ok() { case " $CONFIG_KEYS " in *" $1 "*) ;; *) return 1 ;; esac; [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~-]*$ ]]; }
+if [ -f "$CONFIG" ]; then
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in ''|'#'*) continue ;; esac
+    _k="${_l%%=*}"; _v="${_l#*=}"; _v="${_v%$'\r'}"
+    case "$_v" in '~'/*) _v="$HOME/${_v#\~/}" ;; esac
+    cfg_ok "$_k" "$_v" && printf -v "$_k" '%s' "$_v"
+  done < "$CONFIG"
+  unset _l _k _v
+fi
+[ "$SAMPLE_DATA" = off ] && NOSEED=1
+GUIDE_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/docs/picasso-command-guide.pdf"
 
 die()  {
   local inui="${UI:-0}"
@@ -262,6 +279,7 @@ picasso — local sites that rise and burn on command
   picasso fix                            get Docker, the address router and auto-restart healthy again
   picasso doctor                         check why a site's address won't open (saves a report)
   picasso stock <name> [--no-orders]     fill a WordPress shop: US setup + sample products and orders
+  picasso config [KEY value]             show or change settings (zips folder, login, sample data, repo for forks)
   picasso preset [name] [a,b,c]        list / show / save a reusable plugin list (use as @name)
 
 Rise options:
@@ -351,6 +369,7 @@ growfund|Growfund|growfund|pro
 fluent-cart|FluentCart|fluent-cart fluentcart|-
 woocommerce|WooCommerce|woocommerce|-
 surecart|SureCart|surecart|-'
+[ -s "$PICASSO_HOME/products" ] && PRODUCTS="$(cat "$PICASSO_HOME/products")"   # your own list replaces the built-in one (same format)
 CATALOG="$PICASSO_HOME/catalog.txt"   # optional extra menu items, one 'slug|Label' per line
 ZIPSRC="$ZIPS_DEFAULT"; ZIPINDEX=""
 
@@ -1093,7 +1112,6 @@ EOF
 }
 
 # ---------- shop setup: US store + sample products (github.com/iShowkot/ecommerce-sample-data) ----------
-SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
 
 write_shop_scripts() {  # dir -> PHP scripts the WP-CLI container runs from /zips
   cat > "$1/zips/picasso-woo.php" <<'PHP'
@@ -1620,7 +1638,7 @@ cmd_update() {
   local before="$VERSION" after
   ui_begin "Updating picasso" 3 update
   ui_step "Downloading the newest picasso" 3
-  curl -fsSL https://raw.githubusercontent.com/iShowkot/picasso/main/install.sh | bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
+  curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" | PICASSO_REPO="$REPO" PICASSO_BRANCH="$BRANCH" bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
   ui_end ok
   after="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"
   if [ "$after" = "$before" ]; then echo "  ✓ You already have the newest picasso ($after)."
@@ -1840,6 +1858,30 @@ cmd_plugins() {
   esac
 }
 
+# ---------- config: show or change settings ----------
+cmd_config() {
+  local k="${1:-}" v
+  if [ -z "$k" ]; then
+    echo "Settings file: $CONFIG   (no file = built-in defaults)"
+    for k in $CONFIG_KEYS; do
+      v="${!k}";
+      printf '  %-12s %s\n' "$k" "$v"
+    done
+    echo; echo "Change one:  picasso config KEY value      Back to default:  picasso config KEY --reset"
+    echo "Own plugin menu: ~/.picasso/products (one key|Label|zip stems|pro per line). More: PICASSO.md"
+    return
+  fi
+  case " $CONFIG_KEYS " in *" $k "*) ;; *) die "'$k' isn't a setting. Run: picasso config" ;; esac
+  mkdir -p "$PICASSO_HOME"; touch "$CONFIG"
+  if [ "${2:-}" = "--reset" ]; then
+    grep -v "^$k=" "$CONFIG" > "$CONFIG.tmp" || true; mv "$CONFIG.tmp" "$CONFIG"; echo "✓ $k is back to its default."; return
+  fi
+  [ $# -ge 2 ] || die "Usage: picasso config $k <value>   (or --reset)"
+  v="$2"; cfg_ok "$k" "$v" || die "That value can only use letters, digits and . _ @ # : / + % ~ -"
+  grep -v "^$k=" "$CONFIG" > "$CONFIG.tmp" || true; printf '%s=%s\n' "$k" "$v" >> "$CONFIG.tmp"; mv "$CONFIG.tmp" "$CONFIG"
+  echo "✓ $k saved."
+}
+
 # ---------- preset ----------
 cmd_preset() {
   mkdir -p "$PRESETS"
@@ -1945,6 +1987,7 @@ case "$cmd" in
   fix)     cmd_fix ;;
   prepare) cmd_prepare ;;
   plugins) cmd_plugins "$@" ;;
+  config)  cmd_config "$@" ;;
   products) cmd_products ;;
   ui|window) cmd_ui "$@" ;;
   install) cmd_install ;;

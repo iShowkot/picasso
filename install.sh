@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # picasso installer — works from a downloaded/cloned copy or straight from curl.
 set -e
-REPO="iShowkot/picasso"; BRANCH="main"
+REPO="${PICASSO_REPO:-iShowkot/picasso}"; BRANCH="${PICASSO_BRANCH:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 # Download the newest commit by its id: raw.githubusercontent.com caches "main" for up to 5 minutes.
 SHA="$(curl -fsSL -m 15 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$BRANCH?nocache=$(date +%s)" 2>/dev/null || true)"

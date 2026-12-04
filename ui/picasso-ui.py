@@ -134,7 +134,18 @@ def _vkey(v):
 def check_latest():
     """Ask GitHub which picasso is newest. Quiet: any failure just means 'no news'."""
     try:
-        req = urllib.request.Request("https://raw.githubusercontent.com/iShowkot/picasso/main/picasso",
+        repo, branch = "iShowkot/picasso", "main"
+        try:  # ~/.picasso/config can point a fork at its own repo
+            with open(os.path.join(PH, "config")) as f:
+                for line in f:
+                    k, _, v = line.strip().partition("=")
+                    if k == "REPO" and re.match(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", v):
+                        repo = v
+                    elif k == "BRANCH" and re.match(r"^[A-Za-z0-9._/-]+$", v):
+                        branch = v
+        except OSError:
+            pass
+        req = urllib.request.Request("https://raw.githubusercontent.com/%s/%s/picasso" % (repo, branch),
                                      headers={"User-Agent": "picasso-window"})
         with urllib.request.urlopen(req, timeout=6) as r:
             head = r.read(6000).decode("utf-8", "replace")

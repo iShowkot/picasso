@@ -80,6 +80,12 @@ Run `picasso update`. It fetches the newest script and guide and prints `Updated
 
 Agent runbook: see [PICASSO.md](PICASSO.md).
 
+## Settings
+Nothing to set up: picasso works out of the box. To change something, run `picasso config` to see the settings,
+`picasso config ZIPS_DEFAULT ~/Zips` to change one, or `picasso config KEY --reset` to go back. They live in
+`~/.picasso/config`: the zips folder, the test login, the sample shop data (`off` to skip it) and, for forks, `REPO` and
+`BRANCH` that updates follow. Your own plugin menu goes in `~/.picasso/products`, one `key|Label|zip stems|pro` per line.
+
 ## For your own computer only
 picasso is for **local test sites**. The sites use a fixed test login (`admin` / `Admin#Test12345`), and the picasso
 window only listens on your own computer. Don't put a picasso site on the internet, and don't use it for real data.
