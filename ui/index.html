@@ -191,7 +191,8 @@ button svg{width:18px;height:18px}
 .plug .pr .vv{color:var(--text2);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .plug .pr .vv.up{color:#C7EA6A}
 .plug .pr .ud{width:7px;height:7px;border-radius:50%;background:#B5E04F;flex:none}
-.plug .pb{border-radius:999px;font-size:14px;font-weight:500;min-height:34px;padding:0 14px;background:linear-gradient(90deg,#E4F58A,#B5E04F 55%,#8FCB3D);color:#1d2a05;white-space:nowrap}
+.plug .pb{border-radius:999px;font-size:14px;font-weight:500;min-height:34px;padding:0 12px;background:none;color:#B5E04F;white-space:nowrap;transition:background .18s,color .18s}
+.plug .pb:hover:not(:disabled),.plug .pb:focus-visible{background:rgba(181,224,79,.12);color:#D2F27A}
 .plug .pb:disabled{opacity:.5}
 .plug .pe{padding:14px 16px;font-size:14px;color:var(--text2)}
 .look{padding:14px 18px;border-radius:20px;background:rgba(255,196,107,.12);font-size:14px;line-height:1.5;color:#FFE2B0}
