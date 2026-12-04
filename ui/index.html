@@ -534,7 +534,7 @@ function tlSave(){api("/api/prefs",{tulip:{f:TL.f,bias:TL.bias,ign:TL.ign}}).cat
 function tlBusy(){return !S||S.docker!=="running"||!!ui.modal||!!ui.note||document.hidden||!!(S.rise&&ui.riseHidden!==S.rise.id);}
 function tlSchedule(ms){clearTimeout(TL.timer);TL.timer=setTimeout(tlBloom,ms);}
 function tlFree(x,y){  // true when a tulip at x,y would not sit on a card or a control
-  var box={l:x-80,r:x+80,t:y-190,b:y+10},ok=true;
+  var box={l:x-65,r:x+65,t:y-150,b:y+10},ok=true;
   [].forEach.call(document.querySelectorAll(".card,.helpbtn,.livepill,.updcard:not([hidden]),header .hdr-r"),function(el){
     var r=el.getBoundingClientRect();if(r.width&&!(r.right<box.l||r.left>box.r||r.bottom<box.t||r.top>box.b))ok=false;});
   return ok;
@@ -549,8 +549,8 @@ function tlBloom(){
   var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches,stay=letter?30000:11000,el=$("tulip");
   var cur=TL.cur={opened:false,letter:letter};
   el.className=letter?"letter":"";
-  el.innerHTML='<svg class="tp" width="140" height="170" viewBox="-70 -130 140 150" style="left:'+(pick[0]-70)+'px;top:'+(pick[1]-130)+'px;animation:'+(calm?"none":"grow 2.6s cubic-bezier(.2,.8,.2,1) both")+'"><g transform="scale(1.3)">'+TULIP_SVG+'</g></svg>'+
-    (letter?'<button class="glass env" data-act="note-open" aria-label="You have a note. Open it" style="left:'+(pick[0]+22)+'px;top:'+(pick[1]-156)+'px"><svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true" style="width:24px;height:18px"><rect x="1" y="1" width="22" height="16" rx="3.5" stroke="#fff" stroke-width="1.6"/><path d="M2 3l10 8 10-8" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i></button>':"");
+  el.innerHTML='<svg class="tp" width="140" height="170" viewBox="-70 -130 140 150" style="left:'+(pick[0]-70)+'px;top:'+(pick[1]-130)+'px;animation:'+(calm?"none":"grow 2.6s cubic-bezier(.2,.8,.2,1) both")+'"><g transform="scale(.95)">'+TULIP_SVG+'</g></svg>'+
+    (letter?'<button class="glass env" data-act="note-open" aria-label="You have a note. Open it" style="left:'+(pick[0]+18)+'px;top:'+(pick[1]-104)+'px"><svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true" style="width:24px;height:18px"><rect x="1" y="1" width="22" height="16" rx="3.5" stroke="#fff" stroke-width="1.6"/><path d="M2 3l10 8 10-8" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i></button>':"");
   setTimeout(function(){var t=el.querySelector(".tp");if(TL.cur===cur&&t&&!calm)t.style.animation="wither 1.8s ease-in both";},stay);
   setTimeout(function(){
     if(TL.cur!==cur)return;
