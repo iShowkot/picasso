@@ -265,6 +265,13 @@ body.app .search{top:110px}
 .chk .ok svg{width:13px;height:13px}
 .chk b{font-weight:500;font-size:15px}
 .chk small{display:block;font-size:13px;color:var(--text2)}
+.ubox{border-top:1px solid var(--glassLine);height:104px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;flex:none}
+.ubox .urow{display:flex;align-items:center;gap:14px}
+.ubox .urow .t{flex:1;min-width:0}
+.ubox .urow .t b{display:block;font-weight:500;font-size:15px}
+.ubox .urow .t small{color:var(--text2);font-size:13.5px}
+.ubox .urow button{flex:none}
+.ubox .uprog{display:flex;flex-direction:column;gap:12px}
 .hsec{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid var(--glassLine);padding-top:16px}
 .hsec .t{flex:1;min-width:190px}
 .hsec .t b{display:block;font-weight:500;font-size:15px}
@@ -963,18 +970,16 @@ function healthHTML(){
 function updateSection(t){
   var upd=t&&t.kind==="update"?t:null, v=S.latest, cur=esc(S.version);
   var dot=function(c){return '<span style="flex:none;width:10px;height:10px;border-radius:50%;background:'+c+';margin-right:12px;display:inline-block"></span>';};
+  var row=function(b,small,btn){return '<div class="ubox"><div class="urow"><div class="t"><b>'+b+'</b><small>'+small+'</small></div>'+(btn||"")+'</div></div>';};
   if(upd&&upd.status==="running"||ui.restarting&&!(upd&&upd.status==="fail")){
     var pct=ui.restarting?100:upd.pct, stage=ui.restarting?"Restarting":pct<45?"Downloading":pct<85?"Installing":"Finishing";
     var n=3,segs="";for(var k=0;k<n;k++){var fr=Math.max(0,Math.min(1,(pct/100-k/n)*n));segs+='<i class="seg"><b style="width:'+(fr*100)+'%"></b></i>';}
-    return '<div class="hsec" style="flex-direction:column;align-items:stretch;justify-content:center;gap:12px;min-height:85px"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div>';
+    return '<div class="ubox"><div class="uprog"><div class="prog-top"><span class="prog-l">Updating picasso</span><span class="prog-pc">'+pct+'%</span></div><div class="segs">'+segs+'</div><div class="prog-bot">'+stage+(v?' · to '+esc(v):'')+'</div></div></div>';
   }
-  if(upd&&upd.status==="fail")
-    return '<div class="hsec" style="min-height:85px"><div class="t"><b style="color:var(--danger)">Update didn’t finish</b><small>'+esc(upd.error||"Something went wrong.")+' Nothing was changed.</small></div><button class="wbtn" data-act="update">Try again</button></div>';
-  if(ui.justUpdated)
-    return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to)+'</b><small>From '+esc(ui.justUpdated.from)+'. You’re on the newest version.</small></div></div>';
-  if(v)
-    return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("#FF5D5D")+'Update available</b><small>picasso '+esc(v)+' is ready. You have '+cur+'.</small></div><button class="wbtn" data-act="update">Update now</button></div>';
-  return '<div class="hsec" style="min-height:85px"><div class="t"><b>'+dot("var(--live)")+'picasso '+cur+'</b><small>'+(ui.checked?"Checked just now. You’re up to date.":"You’re up to date.")+'</small></div><button class="glass hov" data-act="check" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.checking?"Checking…":"Check again")+'</button></div>';
+  if(upd&&upd.status==="fail")return row('<span style="color:var(--danger)">Update didn’t finish</span>',esc(upd.error||"Something went wrong.")+' Nothing was changed.','<button class="wbtn" data-act="update">Try again</button>');
+  if(ui.justUpdated)return row(dot("var(--live)")+'Updated to '+esc(ui.justUpdated.to),'From '+esc(ui.justUpdated.from)+'. You’re on the newest version.');
+  if(v)return row(dot("#FF5D5D")+'Update available','picasso '+esc(v)+' is ready. You have '+cur+'.','<button class="wbtn" data-act="update">Update now</button>');
+  return row(dot("var(--live)")+'picasso '+cur,ui.checked?"Checked just now. You’re up to date.":"You’re up to date.",'<button class="glass hov" data-act="check" style="border-radius:999px;height:44px;padding:0 20px">'+(ui.checking?"Checking…":"Check again")+'</button>');
 }
 function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(activeModal()==="health"){sigModal="";render();}else{sigHdr="";renderHeader();}}).catch(function(){});}
 
