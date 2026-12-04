@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.24"
+VERSION="1.9.25"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -740,8 +740,8 @@ shop_weight() {  # "plugin names, one per line or comma-separated" -> bar weight
 rise_weight() {  # kind -> total bar weight for rise (docker 3 + address 2 + open 1 + the kind's own steps)
   local w=6
   case "$1" in
-    wordpress) w=$((w + 25 + 12 + 2 + 3 * $(count_list "$THEMES") + 4 * $(count_list "$PLUGINS") + $(shop_weight "$PLUGINS"))) ;;
-    joomla)    w=$((w + 15 + 25 + 1 + 2))
+    wordpress) w=$((w + 20 + 20 + 2 + 3 * $(count_list "$THEMES") + 4 * $(count_list "$PLUGINS") + $(shop_weight "$PLUGINS"))) ;;
+    joomla)    w=$((w + 20 + 20 + 2))
                if [ "$BARE" = 0 ]; then
                  w=$((w + 24 + 4 * $(count_list "$EXTS"))); [ "$NOHELIX" = 0 ] && w=$((w + 8)); [ "$NOSEED" = 0 ] && w=$((w + 3))
                fi ;;
@@ -874,11 +874,11 @@ volumes:
   site:
 $(net_top "$name")
 EOF
-  ui_step "Downloading & starting Joomla (first time takes a few minutes)" 15
+  ui_step "Downloading (first time takes a few minutes)" 20
   fresh_images joomla:apache mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
-  ui_step "Installing Joomla" 25
+  ui_step "Installing Joomla" 20
   wait_http "http://localhost:$port/administrator/" 360 || { echo "Joomla install timed out."; return 1; }
 
   local pfx
@@ -886,18 +886,19 @@ EOF
   [ -n "$pfx" ] || { echo "Couldn't detect the Joomla table prefix."; return 1; }
   local jsql="dc $name exec -T db mariadb -ujoomla -pjoomla joomla"
 
-  ui_step "Raising upload limits" 1
   # Raise Joomla's own media upload cap (PHP limits are raised by php-picasso.ini)
   $jsql -e "UPDATE ${pfx}extensions SET params=JSON_SET(IF(JSON_VALID(params),params,'{}'),'\$.upload_maxsize','512') WHERE element='com_media' AND type='component'" \
     || echo "!! couldn't raise Joomla media upload limit"
 
-  local failed="" installed=""
+  local failed="" installed="" k=0 kn=0
   if [ "$BARE" = 0 ]; then
     local st f b
+    kn=$((4 + $(count_list "$EXTS"))); [ "$NOHELIX" = 0 ] && kn=$((kn + 1))
+    ui_step "Adding plugins" $((24 + 4 * $(count_list "$EXTS") + $([ "$NOHELIX" = 0 ] && echo 8 || echo 0)))
     for st in com-sppagebuilder-free com-sppagebuilder-pro easystore-free easystore-pro; do
       local pretty; case "$st" in com-sppagebuilder-free) pretty="SP Page Builder Free" ;; com-sppagebuilder-pro) pretty="SP Page Builder Pro" ;;
         easystore-free) pretty="EasyStore Free" ;; easystore-pro) pretty="EasyStore Pro" ;; esac
-      ui_step "Installing $pretty" 6
+      ui_label "Installing $pretty"; ui_progress "$k" "$kn"; k=$((k+1))
       f="$(latest_zip "$st")"
       if [ -z "$f" ]; then failed="$failed\n   - no $(echo "$st" | tr - _)*.zip found in $ZIPSRC"; continue; fi
       note "Installing $pretty · $(basename "$f")"
@@ -908,7 +909,7 @@ EOF
     done
 
     if [ "$NOHELIX" = 0 ]; then
-      ui_step "Installing Helix Ultimate" 8
+      ui_label "Installing Helix Ultimate"; ui_progress "$k" "$kn"; k=$((k+1))
       local hl hp; hp="$(latest_zip "plg-system-helixultimate helix-ultimate-plugin")"
       hl="$(latest_zip "helixultimate-template helix-ultimate-template")"
       if [ -n "$hp$hl" ]; then
@@ -937,7 +938,7 @@ EOF
     fi
 
     # dummy shop data (only if EasyStore's tables exist)
-    [ "$NOSEED" = 0 ] && ui_step "Adding the dummy shop" 3
+    [ "$NOSEED" = 0 ] && ui_step "Setting up the store" 3
     if [ "$NOSEED" = 0 ] && [ -f "$PICASSO_HOME/seed.sql" ]; then
       if [ -n "$($jsql -N -e "SHOW TABLES LIKE '${pfx}easystore_products'" 2>/dev/null | tr -d '\r')" ]; then
         note "Adding dummy shop data..."
@@ -949,7 +950,7 @@ EOF
 
     local e
     for e in $(echo "$EXTS" | tr ',' ' '); do
-      ui_step "Installing $(basename "$e")" 4
+      ui_label "Installing $(basename "$e")"; kn=$((kn)); ui_progress "$k" "$kn"; k=$((k+1))
       f="$(find_zip "$e")"; [ -n "$f" ] || { failed="$failed\n   - not found in $ZIPSRC: $e"; continue; }
       note "Extension: $(basename "$f")"
       b="$(stage_zip "$name" "$f")" && zip_install "$name" "$b" \
@@ -1020,11 +1021,11 @@ volumes:
   wpdata:
 $(net_top "$name")
 EOF
-  ui_step "Downloading & starting WordPress (first time takes a few minutes)" 25
+  ui_step "Downloading (first time takes a few minutes)" 20
   fresh_images wordpress:latest wordpress:cli mariadb:11
   dc "$name" up -d || return 1
   [ -n "$(site_get "$name" HOST)" ] && router_sync
-  ui_step "Installing WordPress" 12
+  ui_step "Installing WordPress" 20
   local i=0
   until dc "$name" run --rm -T cli wp core install --url="$(site_url "$name")" --title="$name" \
       --admin_user="$ADMIN_USER" --admin_password="$ADMIN_PASS" --admin_email="$ADMIN_MAIL" --skip-email >/dev/null 2>&1; do
@@ -1032,17 +1033,18 @@ EOF
     sleep 3
   done
   dc "$name" run --rm -T cli wp rewrite structure '/%postname%/' >/dev/null 2>&1
-  local t src f
+  local t src f k=0 kn=$(( $(count_list "$THEMES") + $(count_list "$PLUGINS") ))
+  [ $kn -gt 0 ] && ui_step "Adding plugins" $((3 * $(count_list "$THEMES") + 4 * $(count_list "$PLUGINS")))
   for t in $(echo "$THEMES" | tr ',' ' '); do
     src="$t"
     case "$t" in *.zip) f="$(find_zip "$t")"; [ -n "$f" ] && src="/zips/$(stage_zip "$name" "$f")" ;; esac
-    ui_step "Installing theme $t" 3
+    ui_label "Installing theme $t"; ui_progress "$k" "$kn"; k=$((k+1))
     dc "$name" run --rm -T cli wp theme install "$src" --activate || echo "!! theme '$t' failed"
   done
   local label good pro stores=""
   for t in $(echo "$PLUGINS" | tr ',' ' '); do
     label="$(product_lines | grep "^$t|" | cut -d'|' -f2)"; [ -n "$label" ] || label="$t"
-    ui_step "Installing $label" 4; good=1; pro=0
+    ui_label "Installing $label"; ui_progress "$k" "$kn"; k=$((k+1)); good=1; pro=0
     for src in $(wp_sources "$name" "$t"); do
       note "Installing $label · ${src##*/}"
       dc "$name" run --rm -T cli wp plugin install "$src" --activate || { echo "!! plugin '${src##*/}' failed to install"; good=0; }
