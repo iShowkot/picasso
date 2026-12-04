@@ -428,22 +428,20 @@ function beepLow(){tones([[520,0],[340,.14]],.06,.28);}
 document.addEventListener("pointerdown",prime,{once:false,passive:true});
 
 var FACTS=[
- 'Dolphins sleep with half their brain at a time, so one side always stays on watch.',
- 'Octopuses have three hearts, and two of them stop when they swim.',
- 'Honey found in Egyptian tombs was still good to eat after thousands of years.',
- 'Bananas are berries. Strawberries are not.',
- 'Wombats make cube-shaped poo, the only animal known to do it.',
- 'A day on Venus is longer than its year.',
  'Sharks are older than trees.',
- 'The first computer mouse was made of wood.',
- 'The first webcam pointed at a coffee pot, so people could see if it was full.',
- 'Picasso\u2019s full name runs to about twenty words.',
- 'Salvador Dal\u00ed once gave a lecture in a diving suit and nearly suffocated.',
- 'A group of flamingos is called a flamboyance.',
- 'Crows remember human faces, and they remember who was rude to them.',
- 'In the 1630s, tulips caused a price frenzy in the Netherlands.',
- 'Cows have best friends and get stressed when they are separated.',
- 'The shortest war in history, between Britain and Zanzibar, lasted under an hour.' ];
+ 'Octopuses have three hearts.',
+ 'Bananas are berries.',
+ 'Wombat poo is cube-shaped.',
+ 'Honey never really spoils.',
+ 'Crows remember rude faces.',
+ 'Cows have best friends.',
+ 'The first mouse was wooden.',
+ 'Tulips once cost a fortune.',
+ 'Picasso had a 20-word name.',
+ 'Otters hold hands to sleep.',
+ 'A Venus day outlasts its year.',
+ 'Dolphins sleep half-brained.',
+ 'Dal\u00ed lectured in a diving suit.' ];
 
 /* ---------- demo mode: open this file straight from disk (no server) to design with sample data ---------- */
 var DEMO = TOKEN === "__TOK" + "EN__";
@@ -870,7 +868,7 @@ function riseHTML(r,kind){
   var top='<div class="row-top"><span class="kind">'+kindName(o.type)+'</span>';
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
-      '<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:72px"></h2>'+
+      '<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
       '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="prog-top"><span class="prog-l" id="rfact">Starting</span><span class="prog-pc" id="rpc">0%</span></div><div class="segs" id="rsegs"></div><div class="prog-bot" id="rstep"></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
   }
@@ -901,7 +899,7 @@ function updateRun(r){
   for(var i=0;i<n;i++){var fr=Math.max(0,Math.min(1,(r.pct/100-i/n)*n));f.children[i].firstChild.style.transform="scaleX("+fr+")";f.children[i].className="seg"+(fr>0&&fr<1?" cur":"");}
   $("rpc").textContent=r.pct+"%";
   $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
-  var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;fe.textContent=FACTS[ui.fact%FACTS.length];}
+  var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
   var pl=$("rfact");if(pl)pl.textContent=shortLabel(r.label);
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
