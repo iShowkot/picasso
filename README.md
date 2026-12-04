@@ -11,6 +11,8 @@ picasso burn mysite      # delete it (you type the name to confirm)
 picasso                  # list your sites and whether they're awake or asleep
 ```
 
+<p align="center"><img src="docs/window.png" width="440" alt="The picasso window"> <img src="docs/settings.png" width="440" alt="Settings"></p>
+
 `mysite` is the name you give your site: small letters, numbers and dashes, like `kirki-test`.
 
 ## Install (macOS / Linux)
