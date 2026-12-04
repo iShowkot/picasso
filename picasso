@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.34"
+VERSION="1.9.35"
 PICASSO_HOME="$HOME/.picasso"
 GUIDE_URL="https://raw.githubusercontent.com/iShowkot/picasso/main/docs/picasso-command-guide.pdf"
 SITES="$PICASSO_HOME/sites"
@@ -75,7 +75,12 @@ ui_read() {  # -> sets R_LABEL R_DONE R_W R_T0 R_FROM R_A R_B from the status fi
 ui_pct() {  # from R_* -> percent of the whole command
   local p
   if [ "$R_B" -gt 0 ]; then p=$(( (R_DONE * R_B + R_W * R_A) * 100 / (UI_TOTAL * R_B) ))
-  else p=$(( R_DONE * 100 / UI_TOTAL )); fi
+  else
+    # no sub-progress (a long pull, an install): creep toward the end of the step so the bar never looks frozen
+    local el=0 cr=0; [ "${R_T0:-0}" -gt 0 ] && el=$(( $(date +%s) - R_T0 )); [ $el -lt 0 ] && el=0
+    cr=$(( 85 * el / (el + 40) ))
+    p=$(( (R_DONE * 100 + R_W * cr) / UI_TOTAL ))
+  fi
   [ $p -gt 99 ] && p=99; [ $p -lt 0 ] && p=0
   echo $p
 }

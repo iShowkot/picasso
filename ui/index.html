@@ -91,7 +91,7 @@ button svg{width:18px;height:18px}
 .zz{position:absolute;right:86px;top:24px;font-weight:300;font-size:26px;color:#B9C4FF;text-shadow:0 0 14px rgba(143,162,255,.9);opacity:0;pointer-events:none;animation:zfloat 1.6s ease-out infinite}
 
 /* ---------- modal ---------- */
-.veil{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:20px;animation:veilin .25s ease both}
+.veil{position:fixed;inset:0;z-index:20;align-items:flex-start!important;padding-top:max(20px,13vh)!important;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:20px;animation:veilin .25s ease both}
 @keyframes veilin{from{opacity:0}to{opacity:1}}
 @keyframes dlgin{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 .veil.still,.veil.still .dlg:not([style*="wredfade"]){animation:none}
@@ -99,7 +99,7 @@ button svg{width:18px;height:18px}
 .dlg.glass,.dlg .glass{-webkit-backdrop-filter:none;backdrop-filter:none}
 .dlg .glass{background:rgba(255,255,255,.07)}
 .dlg .glass:hover:not(:disabled){background:rgba(255,255,255,.13)}
-.dlg{position:relative;width:540px;max-width:100%;max-height:calc(100vh - 40px);overflow-y:auto;border-radius:36px;padding:32px;display:flex;flex-direction:column;gap:22px;animation:dlgin .3s cubic-bezier(.2,.7,.2,1) both}
+.dlg{position:relative;width:540px;max-width:100%;max-height:calc(100vh - max(20px,13vh) - 20px);overflow-y:auto;border-radius:36px;padding:32px;display:flex;flex-direction:column;gap:22px;animation:dlgin .3s cubic-bezier(.2,.7,.2,1) both}
 .dlg::-webkit-scrollbar{width:0}
 .row-top{display:flex;align-items:center;justify-content:space-between}
 .kind{border:1px solid rgba(255,255,255,.45);border-radius:999px;font-size:14px;padding:7px 18px}
@@ -198,7 +198,7 @@ button svg{width:18px;height:18px}
 #tulip .env{position:absolute;z-index:8;width:60px;height:60px;border-radius:30px;display:flex;align-items:center;justify-content:center;padding:0;pointer-events:auto;animation:nudge 2.6s ease-in-out infinite}
 #tulip .env::before{content:"";position:absolute;inset:-60px;border-radius:50%;pointer-events:none;z-index:-1;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);-webkit-mask-image:radial-gradient(circle,#000 0,#000 28%,transparent 70%);mask-image:radial-gradient(circle,#000 0,#000 28%,transparent 70%)}
 #tulip .env i{position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:6px;background:var(--plane);border:2px solid #0e0d12}
-.veil.nv{background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.5),rgba(0,0,0,.12) 85%);-webkit-backdrop-filter:none;backdrop-filter:none}
+.veil.nv{align-items:center!important;padding-top:20px!important;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.5),rgba(0,0,0,.12) 85%);-webkit-backdrop-filter:none;backdrop-filter:none}
 .veil.nv::before{content:"";position:absolute;inset:0;pointer-events:none;-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);-webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 0,#000 25%,transparent 78%);mask-image:radial-gradient(ellipse at 50% 50%,#000 0,#000 25%,transparent 78%)}
 .veil.nv .dlg{position:relative}
 .note{width:520px;gap:26px;padding:40px 36px 32px}
@@ -389,6 +389,7 @@ function shortLabel(l){
   l=String(l||"").replace(/\s*\(.*?\)/g,"").replace(/\s+·.*$/,"").trim();
   if(!l)return "Starting";
   if(/^Downloading/i.test(l))return "Downloading";
+  if(/^Checking for the newest/i.test(l))return "Checking for updates";
   if(/^Importing/i.test(l))return "Importing products";
   if(/^Creating .*orders/i.test(l))return "Creating orders";
   if(/^Setting up the .*store/i.test(l))return "Setting up the store";
@@ -776,7 +777,7 @@ function detailHTML(s){
 var PLUGIN_FALLBACK=[["kirki-ecommerce","Kirki eCommerce"],["tutor","Tutor LMS + Pro"],["kirki","Kirki + Pro"],["growfund","Growfund + Pro"],["fluent-cart","FluentCart"],["woocommerce","WooCommerce"],["surecart","SureCart"]];
 function createHTML(){
   var o=ui.newOpts;
-  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="New site" style="max-height:min(740px,calc(100vh - 40px))">'+
+  return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="New site" style="min-height:min(470px,calc(100vh - 40px));max-height:min(740px,calc(100vh - 40px))">'+
     '<div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">New site</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
     '<div class="field-row" id="cnrow"><label for="cn">Name</label><input id="cn" aria-label="Site name" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="client-demo" value="'+esc(o.name)+'"></div>'+
     '<div class="err-t" id="cerr" role="alert" style="display:none"></div>'+
@@ -860,7 +861,7 @@ function riseHTML(r,kind){
   var top='<div class="row-top"><span class="kind">'+kindName(o.type)+'</span>';
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
-      '<h2 id="rtitle" style="font-size:30px;line-height:1.2"></h2>'+
+      '<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:72px"></h2>'+
       '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="prog-top"><span class="prog-l" id="rfact">Starting</span><span class="prog-pc" id="rpc">0%</span></div><div class="segs" id="rsegs"></div><div class="prog-bot" id="rstep"></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
   }
