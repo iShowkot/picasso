@@ -79,3 +79,23 @@ setup and everyday commands, the life of a site (awake, asleep, burned), then ex
 Run `picasso update`. It fetches the newest script and guide and prints `Updated picasso X -> Y`.
 
 Agent runbook: see [PICASSO.md](PICASSO.md).
+
+## For your own computer only
+picasso is for **local test sites**. The sites use a fixed test login (`admin` / `Admin#Test12345`), and the picasso
+window only listens on your own computer. Don't put a picasso site on the internet, and don't use it for real data.
+
+## Your own plugins and themes
+picasso never ships paid plugins. Free ones come from wordpress.org or Joomla's own sources. For Pro or other paid
+plugins, download the zip yourself and keep it in your Downloads folder; picasso picks the newest matching zip when you ask for it.
+
+## Not affiliated
+picasso is an independent open-source tool. It is not affiliated with or endorsed by WordPress, Joomla, Docker,
+WooCommerce, Tutor LMS, Kirki, Growfund, FluentCart or SureCart. Those names belong to their owners and are used here
+only to say what picasso works with.
+
+## Contributing
+Issues and pull requests are welcome, with no promises on timing. If something goes wrong, run `picasso report` and
+paste the output into your issue (it has no passwords). See PICASSO.md for how the pieces fit together.
+
+## License
+[MIT](LICENSE). Use it, change it, share it.
