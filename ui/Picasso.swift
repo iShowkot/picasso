@@ -11,37 +11,35 @@ let uiJsonPath = picassoHome + "/ui.json"
 
 // ---------- the app icon: a soft tile with a glowing orb ----------
 func drawIcon(_ s: CGFloat) {
+    // dark tile with just the name, set in type
     let tile = NSRect(x: s * 0.06, y: s * 0.06, width: s * 0.88, height: s * 0.88)
     let tilePath = NSBezierPath(roundedRect: tile, xRadius: s * 0.2, yRadius: s * 0.2)
     if let bg = NSGradient(colors: [
-        NSColor(calibratedRed: 0.97, green: 0.96, blue: 1.00, alpha: 1),
-        NSColor(calibratedRed: 0.86, green: 0.88, blue: 1.00, alpha: 1)
+        NSColor(calibratedRed: 0.10, green: 0.09, blue: 0.12, alpha: 1),
+        NSColor(calibratedRed: 0.04, green: 0.04, blue: 0.06, alpha: 1)
     ]) {
-        bg.draw(in: tilePath, angle: -55)
+        bg.draw(in: tilePath, angle: -90)
     }
-    NSColor(calibratedWhite: 1, alpha: 0.9).setStroke()
+    NSColor(calibratedWhite: 1, alpha: 0.12).setStroke()
     tilePath.lineWidth = max(1, s * 0.006)
     tilePath.stroke()
 
-    let orbRect = NSRect(x: s * 0.27, y: s * 0.27, width: s * 0.46, height: s * 0.46)
-    let orb = NSBezierPath(ovalIn: orbRect)
-    if let g = NSGradient(colors: [
-        NSColor(calibratedRed: 1.00, green: 1.00, blue: 1.00, alpha: 1),
-        NSColor(calibratedRed: 1.00, green: 0.85, blue: 0.93, alpha: 1),
-        NSColor(calibratedRed: 1.00, green: 0.78, blue: 0.62, alpha: 1),
-        NSColor(calibratedRed: 0.62, green: 0.78, blue: 1.00, alpha: 1)
-    ]) {
-        g.draw(in: orb, relativeCenterPosition: NSPoint(x: -0.35, y: 0.4))
+    let name = "Picasso" as NSString
+    var size = s * 0.2
+    var attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+        .foregroundColor: NSColor.white,
+        .kern: -size * 0.02
+    ]
+    let maxW = s * 0.68
+    let w = name.size(withAttributes: attrs).width
+    if w > maxW {
+        size *= maxW / w
+        attrs[.font] = NSFont.systemFont(ofSize: size, weight: .semibold)
+        attrs[.kern] = -size * 0.02
     }
-    // the one lime accent: a small glowing dot
-    let dotRect = NSRect(x: s * 0.60, y: s * 0.60, width: s * 0.13, height: s * 0.13)
-    let dot = NSBezierPath(ovalIn: dotRect)
-    if let lime = NSGradient(colors: [
-        NSColor(calibratedRed: 0.95, green: 1.00, blue: 0.58, alpha: 1),
-        NSColor(calibratedRed: 0.62, green: 0.89, blue: 0.10, alpha: 1)
-    ]) {
-        lime.draw(in: dot, angle: -45)
-    }
+    let box = name.size(withAttributes: attrs)
+    name.draw(at: NSPoint(x: (s - box.width) / 2, y: (s - box.height) / 2), withAttributes: attrs)
 }
 
 func iconPNG(pixels: Int) -> Data? {
