@@ -888,7 +888,7 @@ function riseHTML(r,kind){
   if(kind==="run"){
     return '<div class="veil"><div class="dlg glass build" role="dialog" aria-label="Building '+nm+'">'+top+'<button class="glass hov tip icon" data-act="rise-hide" data-tip="Keep building in the background" aria-label="Close. The site keeps building" style="font-size:20px">×</button></div>'+
       '<div class="didyou" style="font-size:13px;color:var(--text2);margin:6px 0 -4px">Did you know?</div>'+'<h2 id="rtitle" style="font-size:30px;line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden"></h2>'+
-      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span id="rfact">Starting</span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span id="rfact2">Starting</span><span id="rpc2">0%</span></div></div></div></div><div class="prog-bot" id="rstep"></div></div>'+
+      '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="pgx" id="rsegs"><div class="pl"><span id="rfact">Starting</span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span id="rfact2">Starting</span><span id="rpc2">0%</span></div></div></div></div></div>'+
       (ui.stopAsk?'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--danger)">Stop and remove the half-made site?<button class="glass hov" data-act="stop-no" style="border-radius:999px;font-size:14px;min-height:44px;padding:0 16px">Keep building</button><button data-act="stop-yes" style="background:var(--danger);color:#1a0a0a;border-radius:999px;font-size:14px;font-weight:600;min-height:44px;padding:0 16px">Stop and remove</button></div>':'<div><button class="link" data-act="stop-ask" style="margin-left:-8px">Stop and remove</button></div>')+'</div></div>';
   }
   if(kind==="ok"){
@@ -916,7 +916,6 @@ function updateRun(r){
   f.style.setProperty("--pw",f.clientWidth+"px");
   $("rfill").style.width=r.pct+"%";f.className="pgx"+(r.pct>0&&r.pct<100?" cur":"");
   $("rpc").textContent=r.pct+"%";$("rpc2").textContent=r.pct+"%";
-  $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
   var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;}
 }
