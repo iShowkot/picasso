@@ -235,6 +235,16 @@ var I = {
 /* ---------- helpers ---------- */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function $(id){return document.getElementById(id);}
+function shortLabel(l){
+  l=String(l||"").replace(/\s*\(.*?\)/g,"").replace(/\s+·.*$/,"").trim();
+  if(!l)return "Starting";
+  if(/^Downloading/i.test(l))return "Downloading";
+  if(/^Importing/i.test(l))return "Importing products";
+  if(/^Creating .*orders/i.test(l))return "Creating orders";
+  if(/^Setting up the .*store/i.test(l))return "Setting up the store";
+  if(/^Adding the dummy shop/i.test(l))return "Adding the shop";
+  return l.length>30?l.slice(0,29)+"…":l;
+}
 function mmss(s){s=Math.max(0,Math.round(s));return s>=60?Math.floor(s/60)+"m "+("0"+(s%60)).slice(-2)+"s":s+"s";}
 function kindName(t){return t==="joomla"||t==="jm"?"Joomla":"WordPress";}
 var toastTimer=null;
@@ -632,7 +642,7 @@ function updateRun(r){
   $("rpc").textContent=r.pct+"%";
   $("rstep").textContent=(r.b>0?r.a+" of "+r.b+" · ":"")+mmss(r.elapsed);
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;fe.textContent=FACTS[ui.fact%FACTS.length];}
-  var pl=$("rfact");if(pl)pl.textContent=r.label||"Starting";
+  var pl=$("rfact");if(pl)pl.textContent=shortLabel(r.label);
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);},9000);
 
