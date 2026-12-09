@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.69"
+VERSION="1.9.70"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -1639,6 +1639,8 @@ cmd_update() {
   ui_begin "Updating picasso" 3 update
   ui_step "Downloading the newest picasso" 3
   curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" | PICASSO_REPO="$REPO" PICASSO_BRANCH="$BRANCH" bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
+  # the window is a small app built on this Mac: rebuild it now, so the next time it opens it is the new one (not only after `picasso ui`)
+  [ -d "$UI_APP" ] && ui_window_build >/dev/null 2>&1
   ui_end ok
   after="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"
   if [ "$after" = "$before" ]; then echo "  ✓ You already have the newest picasso ($after)."

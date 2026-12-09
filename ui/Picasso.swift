@@ -119,9 +119,18 @@ Trying again in a moment. If this stays, open Terminal and run <b>picasso update
 final class DragWebView: WKWebView {
     var canDrag = false
     var lastDown: NSEvent?
+    /// The top strip of the window always moves it, whatever the page is showing there.
+    func inTopStrip(_ p: NSPoint) -> Bool {
+        let fromTop = isFlipped ? p.y : bounds.height - p.y
+        return fromTop >= 0 && fromTop < 12 && p.x >= 0 && p.x <= bounds.width
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if inTopStrip(convert(point, from: superview)) { return self }
+        return super.hitTest(point)
+    }
     override func mouseDown(with event: NSEvent) {
         lastDown = event
-        if canDrag && event.clickCount == 1 { window?.performDrag(with: event); return }
+        if event.clickCount == 1 && (canDrag || inTopStrip(convert(event.locationInWindow, from: nil))) { window?.performDrag(with: event); return }
         super.mouseDown(with: event)
     }
     /// The page saw the press land on empty space after all (its hover report was late): start the drag now, if the button is still down.
