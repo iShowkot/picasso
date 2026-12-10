@@ -101,11 +101,6 @@ picasso is an independent open-source tool. It is not affiliated with or endorse
 WooCommerce, Tutor LMS, Kirki, Growfund, FluentCart or SureCart. Those names belong to their owners and are used here
 only to say what picasso works with.
 
-## Stable and main
-
-Updates follow the `stable` branch, which moves only after a version has been tried. To get every change first, run
-`picasso config BRANCH main` (back again: `picasso config BRANCH --reset`).
-
 ## Contributing
 Issues and pull requests are welcome, with no promises on timing. If something goes wrong, run `picasso report` and
 paste the output into your issue (it has no passwords). See PICASSO.md for how the pieces fit together.

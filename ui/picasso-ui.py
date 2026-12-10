@@ -29,6 +29,7 @@ UI_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(UI_DIR, "index.html")
 SKIP_FLAG = os.path.join(PH, "ui-no-domains")
 PREP_MARK = os.path.join(PH, "prepared")
+PREP_SKIP = {"on": False}   # "Skip for now" on a failed setup: stop offering setup until the window is opened again
 IS_MAC = sys.platform == "darwin"
 DOMAIN = os.environ.get("PICASSO_DOMAIN", "picasso")
 DNS_PORT = "53535"
@@ -137,7 +138,7 @@ def save_tulip_pref(t):
 
 
 CONFIG_KEYS = ("REPO", "BRANCH", "ZIPS_DEFAULT", "ADMIN_USER", "ADMIN_PASS", "ADMIN_MAIL", "SAMPLE_DATA")
-CONFIG_DEFAULTS = {"REPO": "iShowkot/picasso", "BRANCH": "stable", "ZIPS_DEFAULT": os.path.join(os.path.expanduser("~"), "Downloads"),
+CONFIG_DEFAULTS = {"REPO": "iShowkot/picasso", "BRANCH": "main", "ZIPS_DEFAULT": os.path.join(os.path.expanduser("~"), "Downloads"),
                    "ADMIN_USER": "admin", "ADMIN_PASS": "Admin#Test12345", "ADMIN_MAIL": "admin@example.com",
                    "SAMPLE_DATA": "https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"}
 CONFIG_VALUE = re.compile(r"^[A-Za-z0-9._@#:/+%~-]*$")
@@ -196,7 +197,7 @@ def _vkey(v):
 def check_latest():
     """Ask GitHub which picasso is newest. Quiet: any failure just means 'no news'."""
     try:
-        repo, branch = "iShowkot/picasso", "stable"
+        repo, branch = "iShowkot/picasso", "main"
         try:  # ~/.picasso/config can point a fork at its own repo
             with open(os.path.join(PH, "config")) as f:
                 for line in f:
@@ -307,6 +308,20 @@ def docker_installed():
     path = child_env()["PATH"]
     return (bool(shutil.which("docker", path=path)) or os.path.isdir("/Applications/Docker.app")
             or os.path.isdir(os.path.expanduser("~/Applications/Docker.app")))
+
+
+def docker_where():
+    """' · from <folder>' for Health, so a wrong guess about where Docker lives is visible at a glance."""
+    exe = shutil.which("docker", path=child_env()["PATH"])
+    if not exe:
+        return ""
+    try:
+        exe = os.path.realpath(exe)
+    except OSError:
+        pass
+    m = re.match(r"^(.*?/[^/]+\.app)/", exe)
+    where = (m.group(1) if m else os.path.dirname(exe)).replace(os.path.expanduser("~"), "~", 1)
+    return " · " + where
 
 
 def docker_state(force=False):
@@ -597,7 +612,7 @@ def state_json():
             jobs["rise"] = rise = None
         out = {"version": picasso_version(), "docker": mode, "mac": IS_MAC, "sites": sites,
                "rise": rise.to_json() if rise else None, "queue": [q["name"] for q in rise_queue], "tool": tool.to_json() if tool else None,
-               "domains": {"needed": domains_needed()}, "latest": newer_version(), "prep": {"needed": (not os.path.exists(PREP_MARK)) and not sites},
+               "domains": {"needed": domains_needed()}, "latest": newer_version(), "prep": {"needed": not PREP_SKIP["on"] and (((not os.path.exists(PREP_MARK)) and not sites) or mode == "missing")},
                "user": first_name(), "prefs": load_prefs(), "config": {"set": read_config(), "def": CONFIG_DEFAULTS}, "plugins": {k: v for k, v in plugs.items() if any(x["name"] == k for x in sites)}}
     return out
 
@@ -618,7 +633,7 @@ def health():
     sites = read_sites()
     checks = []
     checks.append({"id": "docker", "label": "Docker", "ok": mode == "running",
-                   "detail": {"running": "Running", "off": "Not running", "missing": "Not installed"}[mode]})
+                   "detail": {"running": "Running", "off": "Not running", "missing": "Not installed"}[mode] + docker_where()})
     has_friendly = any(s["friendly"] for s in sites)
     fix = None
     if mode != "running":
@@ -1000,6 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
                 open(PREP_MARK, "w").write("skipped\n")
             except OSError:
                 pass
+            PREP_SKIP["on"] = True
             return self._send(200, {"ok": True})
         if path == "/api/pick-folder":
             if not IS_MAC:

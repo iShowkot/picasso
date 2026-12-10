@@ -554,7 +554,7 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},config:{set:JSON.parse(JSON.stringify(M.cfg||{})),def:{REPO:"iShowkot/picasso",BRANCH:"stable",ZIPS_DEFAULT:"/Users/you/Downloads",ADMIN_USER:"admin",ADMIN_PASS:"Admin#Test12345",ADMIN_MAIL:"admin@example.com",SAMPLE_DATA:""}},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},config:{set:JSON.parse(JSON.stringify(M.cfg||{})),def:{REPO:"iShowkot/picasso",BRANCH:"main",ZIPS_DEFAULT:"/Users/you/Downloads",ADMIN_USER:"admin",ADMIN_PASS:"Admin#Test12345",ADMIN_MAIL:"admin@example.com",SAMPLE_DATA:""}},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
@@ -614,7 +614,9 @@ function poll(){
     var now=Date.now();
     Object.keys(ui.pending).forEach(function(n){var x=site(n);if(!x||x.busy||now-ui.pending[n].t>3500)delete ui.pending[n];});
     Object.keys(burns).forEach(function(n){var x=site(n);if(!x||(!x.busy&&now-burns[n].t>6000))delete burns[n];});
-    if(s.prep&&s.prep.needed&&!s.sites.length&&!(s.tool&&s.tool.status==="running")&&!ui.prepAsked&&!(s.tool&&s.tool.kind==="prepare"&&s.tool.status==="fail")){ui.prepAsked=true;api("/api/prepare",{}).then(function(){refreshSoon();});}
+    /* setup stays on screen while it runs, and after it stops, until it is retried or skipped (Docker can be "installed but not open" half-way through) */
+    if(s.tool&&s.tool.kind==="prepare"&&(s.tool.status==="running"||(s.tool.status==="fail"&&!ui.prepSkipped))){s.prep=s.prep||{};s.prep.needed=true;}
+    if(s.prep&&s.prep.needed&&!(s.tool&&s.tool.status==="running")&&!ui.prepAsked&&!(s.tool&&s.tool.kind==="prepare"&&s.tool.status==="fail")){ui.prepAsked=true;api("/api/prepare",{}).then(function(){refreshSoon();});}
     transitions();render();
   }).catch(function(){fails++;if(fails>=4&&!(ui.restarting&&Date.now()-ui.restarting<25000))$("lost").classList.add("show");}).then(schedule);
 }
@@ -743,11 +745,11 @@ function renderUpdate(){
 
 /* ---------- header ---------- */
 function renderHeader(){
-  var off=S.docker!=="running"||!!(S.prep&&S.prep.needed&&!S.sites.length);
+  var off=S.docker!=="running"||!!(S.prep&&S.prep.needed);
   var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':S.latest?'<i class="dotalert upd"></i>':'')+'Health</button>'+
     '<button class="glass chip" data-act="settings" aria-label="Settings" style="padding:0;width:44px;justify-content:center"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>'+
     '<button class="wbtn" data-act="new"'+(off?' disabled':'')+'>+ Add</button>';
-  if(S.prep&&S.prep.needed&&!S.sites.length)html="";/* first-run setup: nothing here is useful yet */
+  if(S.prep&&S.prep.needed)html="";/* first-run setup: nothing here is useful yet */
   if(html!==sigHdr){sigHdr=html;$("hdr").innerHTML=html;}
 }
 
@@ -756,7 +758,7 @@ function matches(s){return !ui.q||s.name.toLowerCase().indexOf(ui.q.toLowerCase(
 function renderMain(){
   var main=$("main"), key;
   var pt=S.tool&&S.tool.kind==="prepare"?S.tool:null;
-  if(S.prep&&S.prep.needed&&!S.sites.length){
+  if(S.prep&&S.prep.needed){
     var pf=pt&&pt.status==="fail";
     key="prep|"+(pf?"f"+pt.error:"r");
     if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=prepHTML(pt,pf);ui.fact=Math.floor(Math.random()*FACTS.length);}
@@ -807,7 +809,7 @@ function cardInner(s,i){
     '<span class="cdot" aria-hidden="true" style="width:'+ds+'px;height:'+ds+'px;background:'+dot+';box-shadow:'+glow+';animation:'+anim+'"></span><span style="font-size:'+fs+'px;font-weight:'+(big?500:400)+';letter-spacing:-.015em">'+esc(s.name)+'</span>'+(updCount(s.name)?'<i class="cup" title="'+updCount(s.name)+(updCount(s.name)>1?' updates':' update')+' ready" aria-label="'+updCount(s.name)+' updates ready">'+(updCount(s.name)>9?"9+":updCount(s.name))+'</i>':'')+'</button>';
 }
 function prepHTML(t,failed){
-  if(failed)return '<div class="glass center prep"><h2>Setup stopped</h2><p>'+esc(t.error||"Something went wrong.")+'</p><button class="wbtn big" data-act="prep-go">Try again</button><button class="ghost" data-act="prep-skip" style="font-size:14px;min-height:40px;padding:0 12px;color:var(--text2)">Skip for now</button></div>';
+  if(failed)return '<div class="glass center prep"><h2>Setup stopped</h2><p>'+esc(t.error||"Something went wrong.")+'</p><button class="wbtn big" data-act="prep-go">Try again</button><span style="display:flex;gap:4px;justify-content:center"><button class="ghost" data-act="prep-report" style="font-size:14px;min-height:40px;padding:0 12px;color:var(--text2)">Copy report</button><button class="ghost" data-act="prep-skip" style="font-size:14px;min-height:40px;padding:0 12px;color:var(--text2)">Skip for now</button></span></div>';
   return '<div class="glass center prep"><h2>Getting picasso ready</h2>'+
     '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="align-self:stretch;display:flex;margin-top:14px"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div><p id="rhint" role="status" style="min-height:20px;margin:12px 0 0;font-size:14px;color:var(--text2)"></p></div>';
 }
@@ -1049,7 +1051,7 @@ function cfgIn(k,label,type){var c=S.config||{set:{},def:{}};return '<label clas
 function settingsHTML(){
   var m=TL.mode||"often",off=(S.config&&S.config.set.SAMPLE_DATA)==="off";
   function sg(act,items,cur){return '<div class="sgrp" role="group">'+items.map(function(i){return '<button data-act="'+act+'" data-v="'+i[0]+'" aria-pressed="'+(cur===i[0])+'">'+i[1]+'</button>';}).join("")+'</div>';}
-  var more=ui.setMore?'<div class="sset"><b>Updates</b><small>stable is the tested version. main gets changes first.</small><div class="srow">'+cfgIn("REPO","Repo")+cfgIn("BRANCH","Branch")+'</div></div>':'<button class="ghost" data-act="set-more" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">More</button>';
+  var more=ui.setMore?'<div class="sset"><b>Updates</b><small>Forks can follow their own repo.</small><div class="srow">'+cfgIn("REPO","Repo")+cfgIn("BRANCH","Branch")+'</div></div>':'<button class="ghost" data-act="set-more" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">More</button>';
   return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Settings"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Settings</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
     '<div style="display:flex;flex-direction:column;gap:18px">'+
     '<div class="sset" style="border:0;padding:0"><b>Tulips</b>'+sg("set-tulip",[["often","Often"],["sometimes","Sometimes"],["never","Never"]],m)+'</div>'+
@@ -1166,10 +1168,11 @@ document.addEventListener("click",function(e){
     case "set-tulip":TL.mode=b.getAttribute("data-v");tlSave();clearTimeout(TL.timer);if(TL.mode==="never"){TL.cur=null;$("tulip").innerHTML="";}else tlSchedule(2500);sigModal="";render();toast(TL.mode==="never"?"No more tulips.":TL.mode==="sometimes"?"Tulips, now and then.":"Tulips, often.");break;
     case "set-sample":setCfg("SAMPLE_DATA",b.getAttribute("data-v")==="off"?"off":"");break;
     case "set-reset":api("/api/config",{key:"all",reset:true}).then(function(){TL.mode="often";tlSave();toast("Back to defaults.");refreshSoon();});break;
-    case "prep-skip":api("/api/prepare",{skip:true}).then(function(){sigHome="";sigHdr="";refreshSoon();});break;
+    case "prep-report":toast("Collecting the report…");api("/api/report",{}).then(function(r){copyText(r.text||"");toast("Report copied. Paste it to whoever is helping.");});break;
+    case "prep-skip":ui.prepSkipped=true;api("/api/prepare",{skip:true}).then(function(){sigHome="";sigHdr="";refreshSoon();});break;
     case "copy-pass":copyText(b.dataset.url);ui.copiedP=true;sigModal="";render();setTimeout(function(){ui.copiedP=false;sigModal="";render();},1600);break;
     case "pick-zips":api("/api/pick-folder",{}).then(function(r){if(r&&r.path)setCfg("ZIPS_DEFAULT",r.path);});break;
-    case "prep-go":ui.prepAsked=true;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
+    case "prep-go":ui.prepAsked=true;ui.prepSkipped=false;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
     case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;
     case "rise-hide":ui.riseHidden=S.rise&&S.rise.id;ui.stopAsk=false;sigModal="";render();break;

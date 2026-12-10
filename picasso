@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.78"
+VERSION="1.9.79"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -19,7 +19,7 @@ PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; 
 # One KEY=value per line. Only these keys count, and values may only use letters, digits and . _ @ # : / + % ~ -
 CONFIG="$PICASSO_HOME/config"
 CONFIG_KEYS="REPO BRANCH ZIPS_DEFAULT ADMIN_USER ADMIN_PASS ADMIN_MAIL SAMPLE_DATA"
-REPO="iShowkot/picasso"; BRANCH="stable"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
+REPO="iShowkot/picasso"; BRANCH="main"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
 cfg_ok() {  # key value -> is this a setting, and a value it can hold? (a folder may have spaces; a password needs 12+ characters, or Joomla refuses it)
   case " $CONFIG_KEYS " in *" $1 "*) ;; *) return 1 ;; esac
   if [ "$1" = ZIPS_DEFAULT ]; then [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~\ -]*$ ]] || return 1; else [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~-]*$ ]] || return 1; fi
@@ -348,7 +348,11 @@ install_docker() {
       note "Copying Docker to Applications (may ask for your Mac password)..."
       if [ -t 0 ]; then cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || sudo cp -R "$mnt/Docker.app" /Applications/ || die "Couldn't copy Docker.app."
       else  # run from the window: nobody can type a password, so use the folder this user can always write to
-        mkdir -p "$HOME/Applications"; { cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null || cp -R "$mnt/Docker.app" "$HOME/Applications/"; } || die "Couldn't copy Docker.app."
+        # the usual place first (asking for the Mac password with the system's own prompt if needed); the user's own folder only as a last resort
+        cp -R "$mnt/Docker.app" /Applications/ 2>/dev/null \
+          || { note "Your Mac is asking for its password"; rm -rf /Applications/Docker.app 2>/dev/null; osascript -e "do shell script \"cp -R '$mnt/Docker.app' /Applications/\" with administrator privileges" >/dev/null 2>&1; } \
+          || { mkdir -p "$HOME/Applications"; cp -R "$mnt/Docker.app" "$HOME/Applications/"; } || die "Couldn't copy Docker.app."
+        note "Installing Docker"
       fi
       hdiutil detach -quiet "$mnt"; rm -f "$dmg"
       xattr -dr com.apple.quarantine /Applications/Docker.app "$HOME/Applications/Docker.app" 2>/dev/null
@@ -2078,7 +2082,12 @@ cmd_doctor() {
     echo "=== picasso $VERSION doctor · $(date) · $(uname -sr)"
     echo "PICASSO_DOMAINS=${PICASSO_DOMAINS:-1} DOMAIN=$DOMAIN DNS_PORT=$DNS_PORT"
     echo "--- /etc/resolver/$DOMAIN"; cat "/etc/resolver/$DOMAIN" 2>&1
-    echo "--- docker"; docker info >/dev/null 2>&1 && echo "running" || echo "NOT running"
+    echo "--- docker: where"; echo "on PATH: $(command -v docker 2>/dev/null || echo no)"
+    ls -d /Applications/Docker.app "$HOME/Applications/Docker.app" "$HOME/.docker/bin" "$HOME/.orbstack/bin" "$HOME/.rd/bin" 2>&1
+    echo "found anywhere: $(docker_apps_anywhere 2>/dev/null | tr '\n' ' ')"; docker_running_app && echo "Docker's app is open" || echo "Docker's app is not open"
+    docker_find_cli && echo "picasso uses: $(command -v docker)" || echo "picasso finds NO docker command"
+    echo "--- docker"; docker_up && echo "running · $(docker --version 2>&1)" || echo "NOT running"
+    echo "--- last setup"; tail -n 25 "$PICASSO_HOME/logs/prepare.log" 2>/dev/null
     echo "--- router containers"; docker ps -a --filter "label=com.docker.compose.project=picasso-router" --format '{{.Names}} | {{.Status}} | {{.Ports}}' 2>&1
     echo "--- network picasso"; docker network inspect picasso --format '{{range .Containers}}{{.Name}} {{end}}' 2>&1
     echo "--- port 80 listeners"; lsof -nP -iTCP:80 -sTCP:LISTEN 2>&1 | head -5
