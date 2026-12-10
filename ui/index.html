@@ -868,7 +868,7 @@ function plugHTML(s){
   var st=working?'Updating'+dots:pd&&pd.status==="fail"?esc(pd.error||"Couldn’t update"):ups.length+(ups.length===1?" update available":" updates available");
   var right=!working&&ups.length>1?'<button class="pb" data-act="plug-update" data-name="'+nm+'" data-id="all">Update all</button>':'';
   var rows="";
-  ups.slice().sort(function(a,b){return plugName(a)<plugName(b)?-1:1;}).forEach(function(i){
+  ups.slice().sort(function(a,b){if(a.id==="_core")return -1;if(b.id==="_core")return 1;return plugName(a)<plugName(b)?-1:1;}).forEach(function(i){
     var mine=working&&(pd.id==="all"||pd.id===i.id);
     rows+='<div class="pr"><i class="ud" aria-hidden="true"></i><span class="nm">'+esc(plugName(i))+'</span><span class="vv up">'+esc(i.version)+' → '+esc(i.update)+'</span>'+
       (mine?'<span class="st" style="font-size:13px;color:var(--text2);padding:0 8px">Updating'+dots+'</span>':'<button class="pb" data-act="plug-update" data-name="'+nm+'" data-id="'+esc(i.id)+'"'+(working?' disabled':'')+'>Update</button>')+'</div>';

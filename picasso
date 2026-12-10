@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.74"
+VERSION="1.9.75"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -1913,26 +1913,41 @@ cmd_prepare() {
 # picasso plugins <name> check            -> looks for newer versions, prints one PLUG_JSON line
 # picasso plugins <name> update <id|all>  -> updates, then prints the PLUG_JSON line again
 # Each item: {"id":..,"name":..,"version":..,"update":".." or ""}   (WordPress: id = plugin folder; Joomla: id = extension id)
-plug_wp() {  # name action [id]
-  local n="$1" act="$2" id="${3:-}" out
+core_into() { case "$1" in "[]"|"") echo "[$2]" ;; *) echo "[$2,${1#[}" ;; esac; }   # list, item -> the list with WordPress / Joomla itself first
+plug_wp() {  # name action [id]   (id "_core" is WordPress itself)
+  local n="$1" act="$2" id="${3:-}" out info cur new force=""
   case "$act" in
-    check) dc "$n" run --rm -T cli wp eval 'delete_site_transient("update_plugins"); wp_update_plugins();' >/dev/null 2>&1 ;;
-    update) if [ "$id" = all ]; then dc "$n" run --rm -T cli wp plugin update --all || return 1
-            else dc "$n" run --rm -T cli wp plugin update "$id" || return 1; fi ;;
+    check) force="--force-check"; dc "$n" run --rm -T cli wp eval 'delete_site_transient("update_plugins"); wp_update_plugins();' >/dev/null 2>&1 ;;
+    update)
+      if [ "$id" = _core ] || [ "$id" = all ]; then
+        dc "$n" run --rm -T cli sh -c 'wp core update && wp core update-db' || { [ "$id" = _core ] && return 1; echo "!! WordPress itself didn't update"; }
+      fi
+      if [ "$id" = all ]; then dc "$n" run --rm -T cli wp plugin update --all || return 1
+      elif [ "$id" != _core ]; then dc "$n" run --rm -T cli wp plugin update "$id" || return 1; fi ;;
   esac
   out="$(dc "$n" run --rm -T cli wp plugin list --fields=name,title,version,update_version --format=json 2>/dev/null | tr -d '\r' | grep -a '^\[' | tail -1)"
   [ -n "$out" ] || { echo "✗ Couldn't read the plugin list."; return 1; }
+  info="$(dc "$n" run --rm -T cli sh -c "echo \"CUR \$(wp core version)\"; wp core check-update $force --fields=version --format=csv | sed 's/^/NEW /'" 2>/dev/null | tr -d '\r')"
+  cur="$(printf '%s\n' "$info" | sed -n 's/^CUR \([0-9][0-9A-Za-z.-]*\)$/\1/p' | tail -1)"
+  new="$(printf '%s\n' "$info" | sed -n 's/^NEW \([0-9][0-9.]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+  [ "$new" = "$cur" ] && new=""
+  [ -n "$cur" ] && out="$(core_into "$out" "{\"name\":\"_core\",\"title\":\"WordPress\",\"version\":\"$cur\",\"update_version\":\"$new\"}")"
   echo "PLUG_JSON $out"
 }
 plug_joomla() {  # name action [id]
-  local n="$1" act="$2" id="${3:-}" pfx sql row url ver xml
+  local n="$1" act="$2" id="${3:-}" pfx sql row url ver xml cur new out   # id "_core" is Joomla itself
   sql() { dc "$n" exec -T db mariadb -ujoomla -pjoomla joomla -N -e "$1" 2>/dev/null | tr -d '\r'; }
   pfx="$(sql "SHOW TABLES LIKE '%template_styles'" | sed 's/template_styles$//')"
   [ -n "$pfx" ] || { echo "✗ Couldn't read this site's database."; return 1; }
   case "$act" in
-    check) dc "$n" exec -T -u www-data web php cli/joomla.php update:extensions:check >/dev/null 2>&1 ;;
+    check) dc "$n" exec -T -u www-data web php cli/joomla.php update:extensions:check >/dev/null 2>&1
+           dc "$n" exec -T -u www-data web php cli/joomla.php core:check-updates >/dev/null 2>&1 ;;
     update)
-      local ids="$id"
+      if [ "$id" = _core ] || [ "$id" = all ]; then
+        dc "$n" exec -T -u www-data web php cli/joomla.php core:update || { [ "$id" = _core ] && return 1; echo "!! Joomla itself didn't update"; }
+        dc "$n" exec -T -u www-data web php cli/joomla.php core:check-updates >/dev/null 2>&1
+      fi
+      local ids="$id"; [ "$id" = _core ] && ids=""
       [ "$id" = all ] && ids="$(sql "SELECT extension_id FROM ${pfx}updates WHERE extension_id>0 AND extension_id NOT IN (SELECT extension_id FROM ${pfx}extensions WHERE JSON_UNQUOTE(JSON_EXTRACT(manifest_cache,'\$.author'))='Joomla! Project')")"
       for id in $ids; do
         [[ "$id" =~ ^[0-9]+$ ]] || continue
@@ -1948,7 +1963,12 @@ plug_joomla() {  # name action [id]
   esac
   local rows
   rows="$(sql "SELECT e.extension_id, e.element, JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.name')), JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.version')), IFNULL(MAX(u.version),'') FROM ${pfx}extensions e LEFT JOIN ${pfx}updates u ON u.extension_id=e.extension_id WHERE e.type IN ('component','module','plugin','template','package','library') AND e.package_id=0 AND IFNULL(JSON_UNQUOTE(JSON_EXTRACT(e.manifest_cache,'\$.author')),'')<>'Joomla! Project' GROUP BY e.extension_id ORDER BY e.element")"
-  printf '%s\n' "$rows" | awk -F'\t' 'BEGIN{printf "PLUG_JSON ["} NF>=5{gsub(/\\/,"\\\\");for(i=1;i<=5;i++){gsub(/"/,"\\\"",$i)} printf "%s{\"id\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"update\":\"%s\",\"element\":\"%s\"}",(c++?",":""),$1,$3,$4,($5=="NULL"?"":$5),$2} END{print "]"}'
+  out="$(printf '%s\n' "$rows" | awk -F'\t' 'BEGIN{printf "["} NF>=5{gsub(/\\/,"\\\\");for(i=1;i<=5;i++){gsub(/"/,"\\\"",$i)} printf "%s{\"id\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"update\":\"%s\",\"element\":\"%s\"}",(c++?",":""),$1,$3,$4,($5=="NULL"?"":$5),$2} END{print "]"}')"
+  cur="$(sql "SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache,'\$.version')) FROM ${pfx}extensions WHERE type='file' AND element='joomla' LIMIT 1" | grep -a '^[0-9][0-9A-Za-z.-]*$' | tail -1)"
+  new="$(sql "SELECT version FROM ${pfx}updates WHERE type='file' AND element='joomla'" | grep -a '^[0-9][0-9.]*$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+  [ "$new" = "$cur" ] && new=""
+  [ -n "$cur" ] && out="$(core_into "$out" "{\"id\":\"_core\",\"name\":\"Joomla\",\"version\":\"$cur\",\"update\":\"$new\",\"element\":\"joomla\"}")"
+  echo "PLUG_JSON $out"
 }
 cmd_plugins() {
   [ $# -ge 2 ] || die "Usage: picasso plugins <name> check | update <id|all>"
