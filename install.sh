@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # picasso installer — works from a downloaded/cloned copy or straight from curl.
 set -e
-REPO="${PICASSO_REPO:-iShowkot/picasso}"; BRANCH="${PICASSO_BRANCH:-main}"
+REPO="${PICASSO_REPO:-iShowkot/picasso}"; BRANCH="${PICASSO_BRANCH:-stable}"
+# "stable" is a tag that moves only after a version has been tried. A fork without it installs from main.
+[ "$BRANCH" = stable ] && ! curl -fsIL -m 10 -o /dev/null "https://raw.githubusercontent.com/$REPO/stable/picasso" 2>/dev/null && BRANCH=main
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 # Download the newest commit by its id: raw.githubusercontent.com caches "main" for up to 5 minutes.
 SHA="$(curl -fsSL -m 15 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$BRANCH?nocache=$(date +%s)" 2>/dev/null || true)"

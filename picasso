@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.73"
+VERSION="1.9.74"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -19,7 +19,7 @@ PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; 
 # One KEY=value per line. Only these keys count, and values may only use letters, digits and . _ @ # : / + % ~ -
 CONFIG="$PICASSO_HOME/config"
 CONFIG_KEYS="REPO BRANCH ZIPS_DEFAULT ADMIN_USER ADMIN_PASS ADMIN_MAIL SAMPLE_DATA"
-REPO="iShowkot/picasso"; BRANCH="main"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
+REPO="iShowkot/picasso"; BRANCH="stable"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
 cfg_ok() {  # key value -> is this a setting, and a value it can hold? (a folder may have spaces; a password needs 12+ characters, or Joomla refuses it)
   case " $CONFIG_KEYS " in *" $1 "*) ;; *) return 1 ;; esac
   if [ "$1" = ZIPS_DEFAULT ]; then [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~\ -]*$ ]] || return 1; else [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~-]*$ ]] || return 1; fi
@@ -1736,7 +1736,9 @@ cmd_update() {
   local before="$VERSION" after
   ui_begin "Updating picasso" 3 update
   ui_step "Downloading the newest picasso" 3
-  curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" | PICASSO_REPO="$REPO" PICASSO_BRANCH="$BRANCH" bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
+  local br="$BRANCH"   # "stable" is a tag that moves only after a version has been tried; a fork without that tag follows main
+  [ "$br" = stable ] && ! curl -fsIL -m 10 -o /dev/null "https://raw.githubusercontent.com/$REPO/stable/install.sh" 2>/dev/null && br=main
+  curl -fsSL "https://raw.githubusercontent.com/$REPO/$br/install.sh" | PICASSO_REPO="$REPO" PICASSO_BRANCH="$br" bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
   ui_end ok
   after="$(grep -m1 '^VERSION=' "$PICASSO_HOME/picasso" 2>/dev/null | cut -d'"' -f2)"
   if [ "$after" = "$before" ]; then echo "  ✓ You already have the newest picasso ($after)."

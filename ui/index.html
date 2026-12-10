@@ -554,7 +554,7 @@ function mockApi(path,body){
   function work(n,busy,after){var s=site(n);if(!s)return;s.busy=busy;setTimeout(function(){s.busy=null;after(s);},1400);}
   switch(path.split("?")[0]){
     case "/api/state":
-      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},config:{set:JSON.parse(JSON.stringify(M.cfg||{})),def:{REPO:"iShowkot/picasso",BRANCH:"main",ZIPS_DEFAULT:"/Users/you/Downloads",ADMIN_USER:"admin",ADMIN_PASS:"Admin#Test12345",ADMIN_MAIL:"admin@example.com",SAMPLE_DATA:""}},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
+      return done({version:"demo",docker:M.docker,mac:M.mac,latest:location.search.indexOf("demo=update")>=0?"9.9.9":"",user:"Showkot",prefs:{},config:{set:JSON.parse(JSON.stringify(M.cfg||{})),def:{REPO:"iShowkot/picasso",BRANCH:"stable",ZIPS_DEFAULT:"/Users/you/Downloads",ADMIN_USER:"admin",ADMIN_PASS:"Admin#Test12345",ADMIN_MAIL:"admin@example.com",SAMPLE_DATA:""}},prep:{needed:!!M.prep},plugins:JSON.parse(JSON.stringify(M.plugins||{})),queue:(M.queue||[]).slice(),sites:JSON.parse(JSON.stringify(M.sites)),rise:M.rise?JSON.parse(JSON.stringify(M.rise)):null,tool:M.tool?JSON.parse(JSON.stringify(M.tool)):null,domains:M.domains});
     case "/api/products":
       return done({items:[{key:"kirki-ecommerce",label:"Kirki eCommerce",where:"kirki-ecommerce-1.4.2.zip",missing:false},{key:"tutor",label:"Tutor LMS + Pro",where:"tutor-3.9.0.zip + tutor-pro-3.9.0.zip",missing:false},{key:"woocommerce",label:"WooCommerce",where:"woocommerce-10.2.1.zip",missing:false},{key:"growfund",label:"Growfund + Pro",where:"growfund-1.0.zip + Pro zip NOT FOUND",missing:true}]});
     case "/api/health":
@@ -747,6 +747,7 @@ function renderHeader(){
   var html='<button class="glass chip" data-act="health" aria-label="Health and updates">'+(ui.healthHint?'<i class="dotalert"></i>':S.latest?'<i class="dotalert upd"></i>':'')+'Health</button>'+
     '<button class="glass chip" data-act="settings" aria-label="Settings" style="padding:0;width:44px;justify-content:center"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>'+
     '<button class="wbtn" data-act="new"'+(off?' disabled':'')+'>+ Add</button>';
+  if(S.prep&&S.prep.needed&&!S.sites.length)html="";/* first-run setup: nothing here is useful yet */
   if(html!==sigHdr){sigHdr=html;$("hdr").innerHTML=html;}
 }
 
@@ -806,9 +807,16 @@ function cardInner(s,i){
     '<span class="cdot" aria-hidden="true" style="width:'+ds+'px;height:'+ds+'px;background:'+dot+';box-shadow:'+glow+';animation:'+anim+'"></span><span style="font-size:'+fs+'px;font-weight:'+(big?500:400)+';letter-spacing:-.015em">'+esc(s.name)+'</span>'+(updCount(s.name)?'<i class="cup" title="'+updCount(s.name)+(updCount(s.name)>1?' updates':' update')+' ready" aria-label="'+updCount(s.name)+' updates ready">'+(updCount(s.name)>9?"9+":updCount(s.name))+'</i>':'')+'</button>';
 }
 function prepHTML(t,failed){
-  if(failed)return '<div class="glass center prep"><h2>Setup stopped</h2><p>'+esc(t.error||"Something went wrong.")+'</p><button class="wbtn big" data-act="prep-go">Try again</button></div>';
+  if(failed)return '<div class="glass center prep"><h2>Setup stopped</h2><p>'+esc(t.error||"Something went wrong.")+'</p><button class="wbtn big" data-act="prep-go">Try again</button><button class="ghost" data-act="prep-skip" style="font-size:14px;min-height:40px;padding:0 12px;color:var(--text2)">Skip for now</button></div>';
   return '<div class="glass center prep"><h2>Getting picasso ready</h2>'+
-    '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="align-self:stretch;display:flex;margin-top:14px"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div></div>';
+    '<div class="prog" id="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" style="align-self:stretch;display:flex;margin-top:14px"><div class="pgx" id="rsegs"><div class="pl"><span class="lb"><span id="rfact">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc">0%</span></div><div class="pf" id="rfill"><div class="pclip"><div class="pl dk"><span class="lb"><span id="rfact2">Starting</span><b class="dots"><i></i><i></i><i></i></b></span><span id="rpc2">0%</span></div></div></div></div></div><p id="rhint" role="status" style="min-height:20px;margin:12px 0 0;font-size:14px;color:var(--text2)"></p></div>';
+}
+function prepHint(l){l=String(l||"");
+  if(/Accept Docker/i.test(l))return "Docker opened its own window. Accept there and picasso carries on.";
+  if(/Waiting for Docker/i.test(l))return "Docker may ask for your Mac password. Look for its window.";
+  if(/Removing the damaged/i.test(l))return "Your Mac may ask for its password.";
+  if(/Downloading Docker/i.test(l))return "One time only. You can leave this open.";
+  return "";
 }
 function gateHTML(){
   if(S.docker==="missing")return '<div class="glass center"><h2>Docker isn’t installed</h2><p>Picasso uses Docker Desktop to run sites. It’s free. Install it, open it once, then come back here.</p><button class="wbtn big" data-act="docker-get">Get Docker Desktop</button></div>';
@@ -894,6 +902,7 @@ function detailHTML(s){
     '<button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></span></div>'+
     '<div class="title"><span class="d" role="img" aria-label="'+state+'" title="'+state+'" style="background:'+dotc+';box-shadow:'+dotg+'"></span><h2>'+nm+'</h2></div>'+
     '<div class="field-row"><span>'+esc(host(s))+'</span><button class="copy" data-act="copy" data-url="'+esc(s.url)+'">'+(ui.copied?"Copied":"Copy")+'</button></div>'+
+    (s.user?'<div class="field-row"><span style="color:var(--text2)">Login&nbsp;</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(s.user)+' · '+esc(s.pass)+'</span><button class="copy" data-act="copy-pass" data-url="'+esc(s.pass)+'">'+(ui.copiedP?"Copied":"Copy password")+'</button></div>':'')+
     (s.error?'<div class="look">'+esc(s.error)+'</div>':'')+
     (asleep||busy?'':plugHTML(s))+
     '<div><button class="ghost" data-act="d-log" data-name="'+nm+'" style="font-size:15px;min-height:40px;padding:0 12px;margin-left:-12px">'+(ui.showLog?"Hide build log":"Show build log")+'</button></div>'+logBox+
@@ -1022,7 +1031,7 @@ function updateRun(r){
   $("rfill").style.width=r.pct+"%";f.className="pgx"+(r.pct>0&&r.pct<100?" cur":"");
   $("rpc").textContent=r.pct+"%";$("rpc2").textContent=r.pct+"%";
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
-  var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;}
+  var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;var rh=$("rhint");if(rh){var ht=prepHint(r.label);if(rh.textContent!==ht)rh.textContent=ht;}}
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);else if(S&&S.prep&&S.prep.needed&&S.tool&&S.tool.kind==="prepare")updateRun(S.tool);},9000);
 
@@ -1040,12 +1049,12 @@ function cfgIn(k,label,type){var c=S.config||{set:{},def:{}};return '<label clas
 function settingsHTML(){
   var m=TL.mode||"often",off=(S.config&&S.config.set.SAMPLE_DATA)==="off";
   function sg(act,items,cur){return '<div class="sgrp" role="group">'+items.map(function(i){return '<button data-act="'+act+'" data-v="'+i[0]+'" aria-pressed="'+(cur===i[0])+'">'+i[1]+'</button>';}).join("")+'</div>';}
-  var more=ui.setMore?'<div class="sset"><b>Updates</b><small>Forks can follow their own repo.</small><div class="srow">'+cfgIn("REPO","Repo")+cfgIn("BRANCH","Branch")+'</div></div>':'<button class="ghost" data-act="set-more" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">More</button>';
+  var more=ui.setMore?'<div class="sset"><b>Updates</b><small>stable is the tested version. main gets changes first.</small><div class="srow">'+cfgIn("REPO","Repo")+cfgIn("BRANCH","Branch")+'</div></div>':'<button class="ghost" data-act="set-more" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">More</button>';
   return '<div class="veil" data-act="veil"><div class="dlg glass" role="dialog" aria-label="Settings"><div class="row-top"><span class="kind" style="border-color:transparent;padding-left:0;font-size:22px;font-weight:300;letter-spacing:-.02em">Settings</span><button class="glass icon" data-act="close" aria-label="Close" style="font-size:20px">×</button></div>'+
     '<div style="display:flex;flex-direction:column;gap:18px">'+
     '<div class="sset" style="border:0;padding:0"><b>Tulips</b>'+sg("set-tulip",[["often","Often"],["sometimes","Sometimes"],["never","Never"]],m)+'</div>'+
     '<div class="sset"><b>Sample shops</b><small>Products and orders for new shop sites.</small>'+sg("set-sample",[["on","On"],["off","Off"]],off?"off":"on")+'</div>'+
-    '<div class="sset"><b>Zip folder</b><small>Pro plugins are picked up from here.</small>'+cfgIn("ZIPS_DEFAULT","Zip folder")+'</div>'+
+    '<div class="sset"><b>Zip folder</b><small>Pro plugins are picked up from here.</small>'+'<div class="srow">'+cfgIn("ZIPS_DEFAULT","Zip folder")+(S.mac?'<button class="glass hov" data-act="pick-zips" style="border-radius:999px;font-size:15px;min-height:52px;padding:0 20px;flex:none">Choose</button>':'')+'</div></div>'+
     '<div class="sset"><b>Test login</b><small>Used by new sites.</small><div class="srow">'+cfgIn("ADMIN_USER","User")+cfgIn("ADMIN_PASS","Password")+'</div></div>'+
     more+
     '<button class="ghost" data-act="set-reset" style="align-self:flex-start;font-size:14px;min-height:36px;padding:0 4px;color:var(--text2)">Back to defaults</button></div></div></div>';
@@ -1157,6 +1166,9 @@ document.addEventListener("click",function(e){
     case "set-tulip":TL.mode=b.getAttribute("data-v");tlSave();clearTimeout(TL.timer);if(TL.mode==="never"){TL.cur=null;$("tulip").innerHTML="";}else tlSchedule(2500);sigModal="";render();toast(TL.mode==="never"?"No more tulips.":TL.mode==="sometimes"?"Tulips, now and then.":"Tulips, often.");break;
     case "set-sample":setCfg("SAMPLE_DATA",b.getAttribute("data-v")==="off"?"off":"");break;
     case "set-reset":api("/api/config",{key:"all",reset:true}).then(function(){TL.mode="often";tlSave();toast("Back to defaults.");refreshSoon();});break;
+    case "prep-skip":api("/api/prepare",{skip:true}).then(function(){sigHome="";sigHdr="";refreshSoon();});break;
+    case "copy-pass":copyText(b.dataset.url);ui.copiedP=true;sigModal="";render();setTimeout(function(){ui.copiedP=false;sigModal="";render();},1600);break;
+    case "pick-zips":api("/api/pick-folder",{}).then(function(r){if(r&&r.path)setCfg("ZIPS_DEFAULT",r.path);});break;
     case "prep-go":ui.prepAsked=true;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
     case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;

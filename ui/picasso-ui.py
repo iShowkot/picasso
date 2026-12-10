@@ -8,6 +8,7 @@ is open and nothing is running.
 import atexit
 import json
 import os
+import socket
 import re
 import secrets
 import shutil
@@ -110,7 +111,7 @@ def save_tulip_pref(t):
 
 
 CONFIG_KEYS = ("REPO", "BRANCH", "ZIPS_DEFAULT", "ADMIN_USER", "ADMIN_PASS", "ADMIN_MAIL", "SAMPLE_DATA")
-CONFIG_DEFAULTS = {"REPO": "iShowkot/picasso", "BRANCH": "main", "ZIPS_DEFAULT": os.path.join(os.path.expanduser("~"), "Downloads"),
+CONFIG_DEFAULTS = {"REPO": "iShowkot/picasso", "BRANCH": "stable", "ZIPS_DEFAULT": os.path.join(os.path.expanduser("~"), "Downloads"),
                    "ADMIN_USER": "admin", "ADMIN_PASS": "Admin#Test12345", "ADMIN_MAIL": "admin@example.com",
                    "SAMPLE_DATA": "https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"}
 CONFIG_VALUE = re.compile(r"^[A-Za-z0-9._@#:/+%~-]*$")
@@ -169,7 +170,7 @@ def _vkey(v):
 def check_latest():
     """Ask GitHub which picasso is newest. Quiet: any failure just means 'no news'."""
     try:
-        repo, branch = "iShowkot/picasso", "main"
+        repo, branch = "iShowkot/picasso", "stable"
         try:  # ~/.picasso/config can point a fork at its own repo
             with open(os.path.join(PH, "config")) as f:
                 for line in f:
@@ -180,10 +181,16 @@ def check_latest():
                         branch = v
         except OSError:
             pass
-        req = urllib.request.Request("https://raw.githubusercontent.com/%s/%s/picasso" % (repo, branch),
-                                     headers={"User-Agent": "picasso-window"})
-        with urllib.request.urlopen(req, timeout=6) as r:
-            head = r.read(6000).decode("utf-8", "replace")
+        head = ""
+        for br in ([branch, "main"] if branch == "stable" else [branch]):   # a fork without a "stable" tag follows main
+            try:
+                req = urllib.request.Request("https://raw.githubusercontent.com/%s/%s/picasso" % (repo, br),
+                                             headers={"User-Agent": "picasso-window"})
+                with urllib.request.urlopen(req, timeout=6) as r:
+                    head = r.read(6000).decode("utf-8", "replace")
+                break
+            except Exception:  # noqa
+                continue
         m = re.search(r'^VERSION="([^"]+)"', head, re.M)
         if m:
             LATEST["v"] = m.group(1)
@@ -241,7 +248,8 @@ def read_sites():
         host = d.get("HOST", "")
         url = "http://" + host if host else "http://localhost:" + d.get("PORT", "")
         out.append({"name": name, "type": d.get("TYPE"), "url": url, "friendly": bool(host),
-                    "port": d.get("PORT", ""), "token": d.get("TOKEN", "")})
+                    "port": d.get("PORT", ""), "token": d.get("TOKEN", ""),
+                    "user": d.get("USER") or "admin", "pass": d.get("PASS") or "Admin#Test12345"})
     return out
 
 
@@ -960,6 +968,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/plugins":
             code, out = start_plugins(body.get("name"), body.get("action"), body.get("id"))
             return self._send(code, out)
+        if path == "/api/prepare" and body.get("skip"):
+            try:
+                open(PREP_MARK, "w").write("skipped\n")
+            except OSError:
+                pass
+            return self._send(200, {"ok": True})
+        if path == "/api/pick-folder":
+            if not IS_MAC:
+                return self._send(400, {"error": "Only on a Mac."})
+            rc, out = run(["osascript", "-e", 'tell me to activate', "-e",
+                           'POSIX path of (choose folder with prompt "Where are your plugin zips?")'], timeout=300)
+            path_ = out.strip().splitlines()[-1].rstrip("/") if rc == 0 and out.strip() else ""
+            return self._send(200, {"ok": bool(path_), "path": path_ if path_.startswith("/") else ""})
         if path == "/api/prepare":
             code, out = start_tool("prepare")
             return self._send(code, out)
@@ -1008,6 +1029,34 @@ def cleanup():
                 os.remove(path)
     except Exception:  # noqa
         pass
+
+
+def port_open(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.5):
+            return True
+    except OSError:
+        return False
+
+
+def router_heal_loop():
+    """If the address router is down while sites that use it are awake, and nothing else holds port 80, start it again quietly."""
+    last = 0.0
+    time.sleep(40)
+    while True:
+        try:
+            mode, running = docker_state(True)
+            need = mode == "running" and any(s["friendly"] and ("picasso-" + s["name"]) in running for s in read_sites())
+            if need and time.time() - last > 600 and not busy_now():
+                names = [x for x in run(["docker", "ps", "--filter", "label=com.docker.compose.project=picasso-router",
+                                         "--format", "{{.Names}}"], timeout=8)[1].splitlines() if x.strip()]
+                if len(names) < 2 and not port_open(80):
+                    last = time.time()
+                    log("router is down; starting it again")
+                    run([BIN, "fix"], timeout=180)
+        except Exception as e:  # noqa
+            log("router heal:", e)
+        time.sleep(60)
 
 
 def plugins_loop():
@@ -1074,6 +1123,7 @@ def main():
         signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
     threading.Thread(target=plugins_loop, daemon=True).start()
+    threading.Thread(target=router_heal_loop, daemon=True).start()
     threading.Thread(target=latest_loop, daemon=True).start()
     log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))
     try:
