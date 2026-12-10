@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.77"
+VERSION="1.9.78"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -370,7 +370,13 @@ docker_up() {  # is the Docker engine answering? gives up after 8 seconds (a hal
   while kill -0 "$p" 2>/dev/null; do i=$((i + 1)); [ $i -gt 40 ] && { kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; return 1; }; sleep 0.2; done
   wait "$p"
 }
-docker_apps() { local a; for a in /Applications/Docker.app "$HOME/Applications/Docker.app"; do [ -d "$a" ] && echo "$a"; done; }
+docker_apps() { local a; for a in /Applications/Docker.app "$HOME/Applications/Docker.app"; do [ -d "$a" ] && echo "$a"; done; }   # where picasso installs, checks and repairs
+docker_apps_anywhere() {  # Docker Desktop wherever it is: the usual two places, where a running Docker lives, and where Spotlight knows it (paths with spaces are skipped)
+  { docker_apps
+    ps -axo command= 2>/dev/null | sed -n 's#^\(/[^ ]*Docker\.app\)/Contents/.*#\1#p'
+    mdfind "kMDItemCFBundleIdentifier == 'com.docker.docker'" 2>/dev/null
+  } | grep -v ' ' | awk 'NF && !seen[$0]++' | while IFS= read -r a; do [ -x "$a/Contents/Resources/bin/docker" ] && echo "$a"; done
+}
 docker_terms_done() { grep -qsi LicenseTermsVersion "$HOME/Library/Group Containers/group.com.docker/settings-store.json" "$HOME/Library/Group Containers/group.com.docker/settings.json"; }
 docker_find_cli() {
   command -v docker >/dev/null 2>&1 && return 0
@@ -378,7 +384,7 @@ docker_find_cli() {
   for a in /usr/local/bin /opt/homebrew/bin "$HOME/.docker/bin" "$HOME/.orbstack/bin" "$HOME/.rd/bin"; do   # a Mac app (the window) starts with a short PATH
     [ -x "$a/docker" ] && { export PATH="$a:$PATH"; return 0; }
   done
-  for a in $(docker_apps); do [ -x "$a/Contents/Resources/bin/docker" ] && { export PATH="$a/Contents/Resources/bin:$PATH"; return 0; }; done
+  for a in $(docker_apps_anywhere); do export PATH="$a/Contents/Resources/bin:$PATH"; return 0; done
   return 1
 }
 docker_running_app() { pgrep -f 'com\.docker\.backend|Docker Desktop|Docker\.app/Contents/MacOS' >/dev/null 2>&1; }
@@ -414,7 +420,7 @@ ensure_docker() {
   docker_find_cli && docker_up && return 0   # already running: nothing to check, repair or install
   # 1. is Docker there, and healthy? (never call it damaged while it is open)
   if [ "$(uname)" = Darwin ] && ! docker_running_app && docker_damaged; then docker_repair; install_docker; repaired=1; fi
-  if ! docker_find_cli && [ -z "$(docker_apps)" ]; then install_docker; repaired=1; fi
+  if ! docker_find_cli && [ -z "$(docker_apps)" ] && ! docker_running_app; then install_docker; repaired=1; fi
   docker_find_cli || die "Docker still isn't available. Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker_up && return 0
   [ "$(uname)" = Darwin ] || die "Docker isn't running. Start it (e.g. sudo systemctl start docker) and retry."

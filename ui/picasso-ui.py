@@ -51,12 +51,36 @@ def log(*a):
     sys.stderr.flush()
 
 
+_docker_extra = {"t": 0.0, "dirs": []}
+
+
+def docker_extra_dirs():
+    """Folders holding a docker command from a Docker Desktop that is not in a usual place (found by where it runs from, or by Spotlight). Looked up at most once a minute."""
+    if time.time() - _docker_extra["t"] < 60:
+        return _docker_extra["dirs"]
+    _docker_extra["t"] = time.time()
+    apps = []
+    if sys.platform == "darwin":
+        for cmd in (["ps", "-axo", "command="], ["mdfind", "kMDItemCFBundleIdentifier == 'com.docker.docker'"]):
+            try:
+                out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                     timeout=6, universal_newlines=True).stdout
+            except Exception:  # noqa
+                continue
+            for line in out.splitlines():
+                m = re.match(r"^(/.*?Docker\.app)(/Contents/.*)?$", line.strip()) if cmd[0] == "mdfind" else re.match(r"^(/[^ ]*Docker\.app)/Contents/", line)
+                if m and m.group(1) not in apps:
+                    apps.append(m.group(1))
+    _docker_extra["dirs"] = [a + "/Contents/Resources/bin" for a in apps if os.access(a + "/Contents/Resources/bin/docker", os.X_OK)]
+    return _docker_extra["dirs"]
+
+
 def child_env(extra=None):
     env = dict(os.environ)
     home = os.path.expanduser("~")   # every place a docker command can live: Docker Desktop (also when installed for one user), OrbStack, Rancher, Homebrew
     front = ["/opt/homebrew/bin", "/usr/local/bin", "/Applications/Docker.app/Contents/Resources/bin",
              home + "/Applications/Docker.app/Contents/Resources/bin", home + "/.docker/bin", home + "/.orbstack/bin", home + "/.rd/bin",
-             "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+             "/usr/bin", "/bin", "/usr/sbin", "/sbin"] + docker_extra_dirs()
     env["PATH"] = (env.get("PATH", "") + ":" if env.get("PATH") else "") + ":".join(front)
     env["PICASSO_PLAIN"] = "1"
     env["PICASSO_NOOPEN"] = "1"
