@@ -103,7 +103,7 @@ only to say what picasso works with.
 
 ## Stable and main
 
-Updates follow the `stable` tag, which moves only after a version has been tried. To get every change first, run
+Updates follow the `stable` branch, which moves only after a version has been tried. To get every change first, run
 `picasso config BRANCH main` (back again: `picasso config BRANCH --reset`).
 
 ## Contributing

@@ -1736,7 +1736,7 @@ cmd_update() {
   local before="$VERSION" after
   ui_begin "Updating picasso" 3 update
   ui_step "Downloading the newest picasso" 3
-  local br="$BRANCH"   # "stable" is a tag that moves only after a version has been tried; a fork without that tag follows main
+  local br="$BRANCH"   # "stable" is a branch that moves only after a version has been tried; a fork without that branch follows main
   [ "$br" = stable ] && ! curl -fsIL -m 10 -o /dev/null "https://raw.githubusercontent.com/$REPO/stable/install.sh" 2>/dev/null && br=main
   curl -fsSL "https://raw.githubusercontent.com/$REPO/$br/install.sh" | PICASSO_REPO="$REPO" PICASSO_BRANCH="$br" bash || { ui_end fail; die "Update failed. See $(ui_short_log)"; }
   ui_end ok

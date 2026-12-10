@@ -182,7 +182,7 @@ def check_latest():
         except OSError:
             pass
         head = ""
-        for br in ([branch, "main"] if branch == "stable" else [branch]):   # a fork without a "stable" tag follows main
+        for br in ([branch, "main"] if branch == "stable" else [branch]):   # a fork without a "stable" branch follows main
             try:
                 req = urllib.request.Request("https://raw.githubusercontent.com/%s/%s/picasso" % (repo, br),
                                              headers={"User-Agent": "picasso-window"})
