@@ -610,7 +610,10 @@ function poll(){
       api("/api/dismiss",{}).then(function(){ui.riseHidden=null;ui.modal=null;sigModal="";sigHome="";refreshSoon();openAdmin(wn);if(warn)setTimeout(function(){toast(wn+" works. One extra step didn’t finish.");},1800);});
     }
     if(S&&S.plugins)Object.keys(S.plugins).forEach(function(n){var a=S.plugins[n],c=s.plugins&&s.plugins[n];if(a&&a.status==="updating"&&c&&c.status==="ok")toast(n+" is up to date.");});
-    S=s;if(s.tool&&s.tool.kind==="update"&&s.tool.status==="ok"&&/^Updated/.test(s.tool.note||"")&&!ui.restarting){ui.restarting=Date.now();sigModal="";}if(s.docker==="running")ui.gateWait=false;if(ui.restarting&&(!s.tool||s.tool.kind!=="update"||Date.now()-ui.restarting>30000)){ui.restarting=null;sigModal="";}
+    S=s;if(s.tool&&s.tool.kind==="update"&&s.tool.status==="ok"&&/^Updated/.test(s.tool.note||"")&&!ui.restarting){ui.restarting=Date.now();sigModal="";}if(s.docker==="running")ui.gateWait=false;
+    /* Docker is installed but closed: open it for the person, once each time the window opens. If it hasn't come up in 3 minutes, hand the button back. */
+    if(s.docker==="off"&&!ui.autoDocker&&!(s.prep&&s.prep.needed)&&!(s.tool&&s.tool.status==="running")){ui.autoDocker=true;ui.gateWait=true;ui.gateSince=Date.now();sigHome="";api("/api/docker/start",{});}
+    if(ui.gateWait&&ui.gateSince&&Date.now()-ui.gateSince>180000){ui.gateWait=false;ui.gateSlow=true;sigHome="";}if(ui.restarting&&(!s.tool||s.tool.kind!=="update"||Date.now()-ui.restarting>30000)){ui.restarting=null;sigModal="";}
     var now=Date.now();
     Object.keys(ui.pending).forEach(function(n){var x=site(n);if(!x||x.busy||now-ui.pending[n].t>3500)delete ui.pending[n];});
     Object.keys(burns).forEach(function(n){var x=site(n);if(!x||(!x.busy&&now-burns[n].t>6000))delete burns[n];});
@@ -765,7 +768,7 @@ function renderMain(){
     if(!pf)updateRun(pt||{pct:0,label:"Starting"});
     return;
   }
-  if(S.docker!=="running"){key="gate|"+S.docker+ui.gateWait;if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=gateHTML();}return;}
+  if(S.docker!=="running"){key="gate|"+S.docker+ui.gateWait+(ui.gateSlow?"s":"");if(key!==sigHome){sigHome=key;ui.layoutKey=null;main.innerHTML=gateHTML();}return;}
   key=JSON.stringify([S.sites.map(function(s){return [s.name,s.type,s.url,s.awake,effBusy(s),s.error,!!ui.lit[s.name],gone(s),updCount(s.name)];}),S.domains,ui.skipBusy,ui.domainMsg,ui.q]);
   if(key===sigHome)return;sigHome=key;
   var h="";
@@ -822,7 +825,7 @@ function prepHint(l){l=String(l||"");
 }
 function gateHTML(){
   if(S.docker==="missing")return '<div class="glass center"><h2>Docker isn’t installed</h2><p>Picasso uses Docker Desktop to run sites. It’s free. Install it, open it once, then come back here.</p><button class="wbtn big" data-act="docker-get">Get Docker Desktop</button></div>';
-  return '<div class="glass center"><h2>'+(ui.gateWait?"Starting Docker…":"Docker isn’t running")+'</h2><p>'+(ui.gateWait?"This can take a minute. Picasso will carry on by itself.":"Picasso needs Docker to make and run sites. One click starts it.")+'</p>'+(ui.gateWait?'<span class="spin"></span>':'<button class="wbtn big" data-act="docker-start">Start Docker</button>')+'</div>';
+  return '<div class="glass center"><h2>'+(ui.gateWait?"Starting Docker…":"Docker isn’t running")+'</h2><p>'+(ui.gateWait?"This can take a minute. If Docker shows its own window, accept there. Picasso carries on by itself.":ui.gateSlow?"Docker didn’t open by itself. Open Docker from Applications, or try again.":"Picasso needs Docker to make and run sites. One click starts it.")+'</p>'+(ui.gateWait?'<span class="spin"></span>':'<button class="wbtn big" data-act="docker-start">Start Docker</button>')+'</div>';
 }
 
 /* ---------- search: just start typing (shown from 11 sites up) ---------- */
@@ -1173,7 +1176,7 @@ document.addEventListener("click",function(e){
     case "copy-pass":copyText(b.dataset.url);ui.copiedP=true;sigModal="";render();setTimeout(function(){ui.copiedP=false;sigModal="";render();},1600);break;
     case "pick-zips":api("/api/pick-folder",{}).then(function(r){if(r&&r.path)setCfg("ZIPS_DEFAULT",r.path);});break;
     case "prep-go":ui.prepAsked=true;ui.prepSkipped=false;sigHome="";api("/api/prepare",{}).then(function(){refreshSoon();});break;
-    case "docker-start":ui.gateWait=true;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
+    case "docker-start":ui.gateWait=true;ui.gateSince=Date.now();ui.gateSlow=false;sigHome="";api("/api/docker/start",{}).then(function(){refreshSoon();});render();break;
     case "docker-get":api("/api/docker/get",{});break;
     case "rise-hide":ui.riseHidden=S.rise&&S.rise.id;ui.stopAsk=false;sigModal="";render();break;
     case "rise-show":ui.riseHidden=null;sigModal="";render();break;

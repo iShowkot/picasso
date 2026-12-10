@@ -1012,11 +1012,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/docker/start":
             ok = False
             if IS_MAC:
-                try:
-                    subprocess.Popen(["open", "-a", "Docker"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=child_env())
-                    ok = True
-                except Exception:  # noqa
-                    ok = False
+                # by name first; then by where it actually is (Docker in the user's own Applications folder isn't always known by name)
+                apps = ["/Applications/Docker.app", os.path.expanduser("~/Applications/Docker.app")] + [d[:-len("/Contents/Resources/bin")] for d in docker_extra_dirs()]
+                for cmd in [["open", "-a", "Docker"]] + [["open", a] for a in apps if os.path.isdir(a)]:
+                    if run(cmd, timeout=15)[0] == 0:
+                        ok = True
+                        break
             return self._send(200, {"ok": ok})
         if path == "/api/docker/get":
             return self._send(200, {"ok": open_url("https://www.docker.com/products/docker-desktop/")})
