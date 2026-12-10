@@ -464,6 +464,7 @@ function rowSizes(n){  // a balanced arrangement: 1, 2, 2+1, 2+2, 3+2, 3+3, 4+3,
 function shortLabel(l){
   l=String(l||"").replace(/\s*\(.*?\)/g,"").replace(/\s+·.*$/,"").trim();
   if(!l)return "Starting";
+  if(/^Downloading Docker/i.test(l))return l;
   if(/^Downloading/i.test(l))return "Downloading";
   if(/^Checking for the newest/i.test(l))return "Checking for updates";
   if(/^Importing/i.test(l))return "Importing products";
@@ -1021,7 +1022,7 @@ function updateRun(r){
   $("rfill").style.width=r.pct+"%";f.className="pgx"+(r.pct>0&&r.pct<100?" cur":"");
   $("rpc").textContent=r.pct+"%";$("rpc2").textContent=r.pct+"%";
   var fe=$("rtitle");if(fe&&fe.dataset.i!==String(ui.fact)){fe.dataset.i=ui.fact;var k,tries=0;do{fe.textContent=FACTS[(ui.fact+tries)%FACTS.length];tries++;}while(fe.scrollWidth>fe.clientWidth+1&&tries<FACTS.length);}
-  var pl=$("rfact");if(pl){var lb=shortLabel(r.label);if(r.kind==="prepare"&&S.docker!=="running"&&r.pct>5)lb="Accept Docker’s terms";pl.textContent=lb;$("rfact2").textContent=lb;}
+  var pl=$("rfact");if(pl){var lb=shortLabel(r.label);pl.textContent=lb;$("rfact2").textContent=lb;}
 }
 setInterval(function(){ui.fact=(ui.fact+1)%FACTS.length;if(S&&S.rise&&S.rise.status==="running")updateRun(S.rise);else if(S&&S.prep&&S.prep.needed&&S.tool&&S.tool.kind==="prepare")updateRun(S.tool);},9000);
 
