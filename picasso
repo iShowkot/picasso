@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.76"
+VERSION="1.9.77"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -411,8 +411,9 @@ wnote() { [ "${DOCKER_LAST:-}" = "$1" ] || { DOCKER_LAST="$1"; note "$1"; }; }  
 ensure_docker() {
   local i=0 opened=0 repaired=0 limit="${DOCKER_WAIT:-180}" step=2 tms
   [ "${1:-}" = check ] && docker_checks
-  # 1. is Docker there, and healthy?
-  if [ "$(uname)" = Darwin ] && docker_damaged; then docker_repair; install_docker; repaired=1; fi
+  docker_find_cli && docker_up && return 0   # already running: nothing to check, repair or install
+  # 1. is Docker there, and healthy? (never call it damaged while it is open)
+  if [ "$(uname)" = Darwin ] && ! docker_running_app && docker_damaged; then docker_repair; install_docker; repaired=1; fi
   if ! docker_find_cli && [ -z "$(docker_apps)" ]; then install_docker; repaired=1; fi
   docker_find_cli || die "Docker still isn't available. Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker_up && return 0
