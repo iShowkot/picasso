@@ -53,7 +53,9 @@ def log(*a):
 
 def child_env(extra=None):
     env = dict(os.environ)
+    home = os.path.expanduser("~")   # every place a docker command can live: Docker Desktop (also when installed for one user), OrbStack, Rancher, Homebrew
     front = ["/opt/homebrew/bin", "/usr/local/bin", "/Applications/Docker.app/Contents/Resources/bin",
+             home + "/Applications/Docker.app/Contents/Resources/bin", home + "/.docker/bin", home + "/.orbstack/bin", home + "/.rd/bin",
              "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     env["PATH"] = (env.get("PATH", "") + ":" if env.get("PATH") else "") + ":".join(front)
     env["PICASSO_PLAIN"] = "1"
@@ -279,7 +281,8 @@ _docker_cache = {"t": 0.0, "mode": "off", "running": set()}
 
 def docker_installed():
     path = child_env()["PATH"]
-    return bool(shutil.which("docker", path=path)) or os.path.isdir("/Applications/Docker.app")
+    return (bool(shutil.which("docker", path=path)) or os.path.isdir("/Applications/Docker.app")
+            or os.path.isdir(os.path.expanduser("~/Applications/Docker.app")))
 
 
 def docker_state(force=False):

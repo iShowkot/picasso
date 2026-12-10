@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.75"
+VERSION="1.9.76"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -374,7 +374,11 @@ docker_apps() { local a; for a in /Applications/Docker.app "$HOME/Applications/D
 docker_terms_done() { grep -qsi LicenseTermsVersion "$HOME/Library/Group Containers/group.com.docker/settings-store.json" "$HOME/Library/Group Containers/group.com.docker/settings.json"; }
 docker_find_cli() {
   command -v docker >/dev/null 2>&1 && return 0
-  local a; for a in $(docker_apps); do [ -x "$a/Contents/Resources/bin/docker" ] && { export PATH="$a/Contents/Resources/bin:$PATH"; return 0; }; done
+  local a
+  for a in /usr/local/bin /opt/homebrew/bin "$HOME/.docker/bin" "$HOME/.orbstack/bin" "$HOME/.rd/bin"; do   # a Mac app (the window) starts with a short PATH
+    [ -x "$a/docker" ] && { export PATH="$a:$PATH"; return 0; }
+  done
+  for a in $(docker_apps); do [ -x "$a/Contents/Resources/bin/docker" ] && { export PATH="$a/Contents/Resources/bin:$PATH"; return 0; }; done
   return 1
 }
 docker_running_app() { pgrep -f 'com\.docker\.backend|Docker Desktop|Docker\.app/Contents/MacOS' >/dev/null 2>&1; }
