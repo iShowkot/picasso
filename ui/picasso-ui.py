@@ -225,6 +225,28 @@ def check_latest():
         pass
 
 
+def code_watch_loop():
+    """`picasso update` in Terminal replaces this file while the old code keeps running, so the window would keep old behaviour.
+    When the file changes and nothing is in progress, start over (same port and token, so an open window carries on)."""
+    try:
+        born = os.path.getmtime(os.path.abspath(__file__))
+    except OSError:
+        return
+    while True:
+        time.sleep(5)
+        try:
+            if os.path.getmtime(os.path.abspath(__file__)) == born:
+                continue
+            time.sleep(20)   # let the update finish (and let `picasso ui` restart us itself, which it does when it runs)
+            with state_lock:
+                working = any(getattr(j, "status", "") == "running" for j in jobs.values() if j)
+            if working or busy_now():
+                continue
+            restart_self()
+        except Exception as e:  # noqa
+            log("code watch:", e)
+
+
 def latest_loop():
     while True:
         if not os.environ.get("PICASSO_NO_UPDATE_CHECK"):
@@ -1166,6 +1188,7 @@ def main():
         signal.signal(sig, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
     threading.Thread(target=plugins_loop, daemon=True).start()
+    threading.Thread(target=code_watch_loop, daemon=True).start()
     threading.Thread(target=router_heal_loop, daemon=True).start()
     threading.Thread(target=latest_loop, daemon=True).start()
     log("picasso window server on 127.0.0.1:%d (picasso %s)" % (PORT_HOLDER[0], picasso_version()))

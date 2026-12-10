@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.79"
+VERSION="1.9.80"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -1813,6 +1813,9 @@ ui_server_alive() {  # -> 0 and sets UI_URL when the window's server is running
   port="$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$f")"; token="$(sed -n 's/.*"token": *"\([0-9a-f]*\)".*/\1/p' "$f")"; pid="$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$f")"
   [ -n "$port" ] && [ -n "$token" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
   [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/ping")" = 200 ] || return 1
+  # A server started before the last update still runs the old code (it would, for example, keep saying Docker isn't installed): replace it.
+  local b building=0; for b in "$SITES"/*/.building; do [ -f "$b" ] && kill -0 "$(cat "$b" 2>/dev/null)" 2>/dev/null && building=1; done   # never under a site that is being built
+  if [ $building = 0 ] && [ "$UI_DIR/picasso-ui.py" -nt "$f" ]; then kill "$pid" 2>/dev/null; sleep 0.5; kill -9 "$pid" 2>/dev/null; rm -f "$f"; return 1; fi
   UI_URL="http://127.0.0.1:$port/?t=$token"
 }
 
@@ -1917,6 +1920,8 @@ cmd_prepare() {
     left=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && left=$((left + 1)); done
     ui_progress $((total - left)) "$total"; [ "${UI:-0}" = 1 ] && ui_label "Getting site files $((total - left)) of $total"; [ $left -gt 0 ] && sleep 1
     t=$((t + 1)); [ $t -gt 1800 ] && break
+    # Docker closed in the middle (it happens on a first launch): don't sit on a download that can't finish
+    if [ $((t % 15)) = 0 ] && ! docker_up; then for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; ui_end fail; die "Docker closed during setup. Try again."; fi
   done
   for img in "${imgs[@]}"; do docker image inspect "$img" >/dev/null 2>&1 || { echo "!! Couldn't download $img. Check your internet connection."; ok=1; }; done
   [ $ok = 0 ] || { ui_end fail; die "Setup didn't finish: a download failed. Run it again from the window."; }
