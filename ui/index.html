@@ -843,7 +843,7 @@ function renderModal(){
     key="detail|"+JSON.stringify([s,effBusy(s),ui.confirmDel,ui.showLog,!!ui.lit[s.name],ui.copied,pgd&&[pgd.status,pgd.id,pgd.items,pgd.error]]);if(key!==sigModal){var again=shownDetail===s.name&&host_.firstChild;sigModal=key;shownDetail=s.name;var hh=detailHTML(s);if(again)hh=hh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh;if(!again)focusFirst();}return;}
   if(m!=="detail"&&m!=="health"&&m!=="settings")shownDetail=null;
   if(m==="create"){if(sigModal!=="create"){sigModal="create";host_.innerHTML=createHTML();initCreate();}return;}
-  if(m==="settings"){key="settings|"+JSON.stringify([S.config&&S.config.set,TL.mode,ui.setMore]);if(key!==sigModal){var sagain=shownDetail==="#settings"&&host_.firstChild;sigModal=key;shownDetail="#settings";var sh=settingsHTML();if(sagain)sh=sh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=sh;}return;}
+  if(m==="settings"){key="settings|"+JSON.stringify([S.config&&S.config.set,TL.mode,ui.setMore]);var sae=document.activeElement;if(shownDetail==="#settings"&&host_.firstChild&&sae&&sae.getAttribute&&sae.getAttribute("data-cfg"))return;/* someone is typing: redrawing would drop their words */if(key!==sigModal){var sagain=shownDetail==="#settings"&&host_.firstChild;sigModal=key;shownDetail="#settings";var sh=settingsHTML();if(sagain)sh=sh.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=sh;}return;}
   if(m==="help"){if(sigModal!=="help"){sigModal="help";host_.innerHTML=helpHTML();}return;}
   if(m==="health"){var t=S.tool;key="health|"+JSON.stringify([ui.health,t&&[t.id,t.status,t.pct,t.label,t.note],ui.report]);if(key!==sigModal){var hagain=shownDetail==="#health"&&host_.firstChild;sigModal=key;shownDetail="#health";var hh2=healthHTML();if(hagain)hh2=hh2.replace('<div class="veil" ','<div class="veil still" ');host_.innerHTML=hh2;}return;}
   if(m==="rise"){riseModal(host_);return;}
@@ -1084,7 +1084,7 @@ function updateSection(t){
 }
 function loadHealth(){api("/api/health").then(function(h){ui.health=h;ui.healthHint=!!h.fix;if(activeModal()==="health"){sigModal="";render();}else{sigHdr="";renderHeader();}}).catch(function(){});}
 
-function setCfg(k,v){api("/api/config",{key:k,value:v,reset:!v}).then(function(r){if(!r._ok)toast(r.error||"Didn’t save.");else toast("Saved.");refreshSoon();});}
+function setCfg(k,v){api("/api/config",{key:k,value:v,reset:!v}).then(function(r){if(!r._ok){toast(r.error||"Didn’t save.");var f=document.querySelector('[data-cfg="'+k+'"]');if(f&&document.activeElement!==f)f.value=(S.config&&S.config.set[k])||"";}else toast("Saved.");sigModal="";refreshSoon();});}
 document.addEventListener("change",function(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute("data-cfg"))setCfg(t.getAttribute("data-cfg"),t.value.trim());});
 /* ---------- events ---------- */
 var cardTimer=null;

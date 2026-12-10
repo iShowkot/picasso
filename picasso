@@ -4,7 +4,7 @@
 #   Run `picasso help` for everything. https://github.com/iShowkot/picasso
 set -u
 
-VERSION="1.9.72"
+VERSION="1.9.73"
 PICASSO_HOME="$HOME/.picasso"
 SITES="$PICASSO_HOME/sites"
 ZIPS_DEFAULT="$HOME/Downloads"   # searched (3 folders deep) for product zips
@@ -20,7 +20,11 @@ PLUGINS=""; THEMES=""; EXTS=""; ASK=1; BARE=0; NOSEED=0; NOORDERS=0; NOHELIX=0; 
 CONFIG="$PICASSO_HOME/config"
 CONFIG_KEYS="REPO BRANCH ZIPS_DEFAULT ADMIN_USER ADMIN_PASS ADMIN_MAIL SAMPLE_DATA"
 REPO="iShowkot/picasso"; BRANCH="main"; SAMPLE_DATA="https://cdn.jsdelivr.net/gh/iShowkot/ecommerce-sample-data@main"
-cfg_ok() { case " $CONFIG_KEYS " in *" $1 "*) ;; *) return 1 ;; esac; [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~-]*$ ]]; }
+cfg_ok() {  # key value -> is this a setting, and a value it can hold? (a folder may have spaces; a password needs 12+ characters, or Joomla refuses it)
+  case " $CONFIG_KEYS " in *" $1 "*) ;; *) return 1 ;; esac
+  if [ "$1" = ZIPS_DEFAULT ]; then [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~\ -]*$ ]] || return 1; else [[ "$2" =~ ^[A-Za-z0-9._@#:/+%~-]*$ ]] || return 1; fi
+  [ "$1" != ADMIN_PASS ] || [ ${#2} -ge 12 ]
+}
 if [ -f "$CONFIG" ]; then
   while IFS= read -r _l || [ -n "$_l" ]; do
     case "$_l" in ''|'#'*) continue ;; esac
@@ -332,7 +336,7 @@ install_docker() {
         curl -fL -s -C - -o "$dmg" "$url" & cp_=$!
         while kill -0 "$cp_" 2>/dev/null; do
           have="$(stat -f %z "$dmg" 2>/dev/null || echo 0)"
-          [ "${UI:-0}" = 1 ] && [ "${want:-0}" -gt 0 ] && { ui_label "Downloading Docker $((have * 100 / want))%"; ui_progress "$have" "$want"; }
+          [ "${UI:-0}" = 1 ] && [ "${want:-0}" -gt 0 ] && { ui_label "Downloading Docker, $((have / 1048576)) of $((want / 1048576)) MB"; ui_progress "$have" "$want"; }
           sleep 2
         done
         wait "$cp_" || { tries=$((tries + 1)); [ $tries -ge 3 ] && die "Couldn't download Docker. Check your internet connection, then try again."; sleep 3; continue; }
@@ -367,22 +371,23 @@ docker_up() {  # is the Docker engine answering? gives up after 8 seconds (a hal
   wait "$p"
 }
 docker_apps() { local a; for a in /Applications/Docker.app "$HOME/Applications/Docker.app"; do [ -d "$a" ] && echo "$a"; done; }
-docker_terms_done() { grep -qs LicenseTermsVersion "$HOME/Library/Group Containers/group.com.docker/settings-store.json" "$HOME/Library/Group Containers/group.com.docker/settings.json"; }
+docker_terms_done() { grep -qsi LicenseTermsVersion "$HOME/Library/Group Containers/group.com.docker/settings-store.json" "$HOME/Library/Group Containers/group.com.docker/settings.json"; }
 docker_find_cli() {
   command -v docker >/dev/null 2>&1 && return 0
   local a; for a in $(docker_apps); do [ -x "$a/Contents/Resources/bin/docker" ] && { export PATH="$a/Contents/Resources/bin:$PATH"; return 0; }; done
   return 1
 }
-docker_damaged() {  # an app that is there but can't even run its own command line tool
+docker_running_app() { pgrep -f 'com\.docker\.backend|Docker Desktop|Docker\.app/Contents/MacOS' >/dev/null 2>&1; }
+docker_damaged() {  # only when certain: the app folder is there but has no working command line tool inside
   local a; [ -n "$(docker_apps)" ] || return 1
   for a in $(docker_apps); do
-    [ -x "$a/Contents/MacOS/Docker Desktop" ] && [ -x "$a/Contents/Resources/bin/docker" ] && "$a/Contents/Resources/bin/docker" --version >/dev/null 2>&1 && return 1
+    [ -f "$a/Contents/Info.plist" ] && [ -x "$a/Contents/Resources/bin/docker" ] && "$a/Contents/Resources/bin/docker" --version >/dev/null 2>&1 && return 1
   done
   return 0
 }
 docker_repair() {  # remove a broken Docker so it can be installed fresh
   local a; note "Removing the damaged Docker"
-  osascript -e 'tell application "Docker" to quit' >/dev/null 2>&1; pkill -f "Docker Desktop" 2>/dev/null; sleep 1
+  osascript -e 'tell application "Docker" to quit' >/dev/null 2>&1; pkill -f 'com\.docker\.backend|Docker Desktop' 2>/dev/null; sleep 1
   for a in $(docker_apps); do
     rm -rf "$a" 2>/dev/null || mv "$a" "$HOME/.Trash/Docker-damaged-$(date +%s).app" 2>/dev/null \
       || osascript -e "do shell script \"rm -rf '$a'\" with administrator privileges" >/dev/null 2>&1
@@ -395,16 +400,16 @@ docker_checks() {  # the few things that can't work: no internet, no room
     local free; free="$(df -k "$HOME" 2>/dev/null | awk 'NR==2{print int($4/1048576)}')"
     [ "${free:-99}" -ge 6 ] || die "Not enough space on this Mac. picasso needs about 6 GB free."
   fi
-  curl -sS -m 8 -o /dev/null https://registry-1.docker.io/v2/ 2>/dev/null || die "No internet connection. Connect, then try again."
+  curl -sS -m 8 -o /dev/null https://registry-1.docker.io/v2/ 2>/dev/null || curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null || die "No internet connection. Connect, then try again."
 }
 wnote() { [ "${DOCKER_LAST:-}" = "$1" ] || { DOCKER_LAST="$1"; note "$1"; }; }   # say it once, not every two seconds
 
 ensure_docker() {
-  local i=0 opened=0 repaired=0 limit="${DOCKER_WAIT:-120}" step=2 tms
+  local i=0 opened=0 repaired=0 limit="${DOCKER_WAIT:-180}" step=2 tms
   [ "${1:-}" = check ] && docker_checks
   # 1. is Docker there, and healthy?
   if [ "$(uname)" = Darwin ] && docker_damaged; then docker_repair; install_docker; repaired=1; fi
-  if ! docker_find_cli && [ -z "$(docker_apps)" ]; then install_docker; fi
+  if ! docker_find_cli && [ -z "$(docker_apps)" ]; then install_docker; repaired=1; fi
   docker_find_cli || die "Docker still isn't available. Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   docker_up && return 0
   [ "$(uname)" = Darwin ] || die "Docker isn't running. Start it (e.g. sudo systemctl start docker) and retry."
@@ -413,7 +418,7 @@ ensure_docker() {
   open -a Docker 2>/dev/null || open "$HOME/Applications/Docker.app" 2>/dev/null || die "Can't open Docker Desktop. Start it from Applications, then try again."
   until docker_up; do
     i=$((i + 1)); tms=$((i * step))
-    if ! pgrep -f "Docker Desktop" >/dev/null 2>&1; then
+    if ! docker_running_app; then
       wnote "Starting Docker"
       if [ $tms -ge 20 ] && [ $opened = 0 ]; then opened=1; open -a Docker 2>/dev/null || open "$HOME/Applications/Docker.app" 2>/dev/null; fi
       if [ $tms -ge 50 ] && [ $repaired = 0 ]; then repaired=1; docker_repair; install_docker; docker_find_cli; open -a Docker 2>/dev/null || open "$HOME/Applications/Docker.app" 2>/dev/null; i=0; continue; fi
@@ -422,7 +427,6 @@ ensure_docker() {
       [ $((tms % 30)) = 0 ] && open -a Docker >/dev/null 2>&1
     else
       wnote "Waiting for Docker to start"
-      if [ $tms -ge 150 ] && [ $repaired = 0 ]; then repaired=1; docker_repair; install_docker; docker_find_cli; open -a Docker 2>/dev/null || open "$HOME/Applications/Docker.app" 2>/dev/null; i=0; continue; fi
     fi
     [ $tms -ge "$limit" ] && die "Docker didn't start. Open Docker from Applications to see why, then try again."
     sleep $step
@@ -637,6 +641,9 @@ expand_list() {
 
 site_dir() { echo "$SITES/$1"; }
 site_get() { grep "^$2=" "$(site_dir "$1")/.picasso" 2>/dev/null | head -1 | cut -d= -f2-; }
+# The login a site was made with (sites from before Settings existed all used the built-in one), so changing Settings never breaks an older site.
+site_user() { local v; v="$(site_get "$1" USER)"; echo "${v:-admin}"; }
+site_pass() { local v; v="$(site_get "$1" PASS)"; echo "${v:-Admin#Test12345}"; }
 need_site() { safe_name "$1"; [ -d "$(site_dir "$1")" ] || die "No site called '$1'. Try: picasso roll"; }
 dc() { local n="$1"; shift; (cd "$(site_dir "$n")" && docker compose -p "picasso-$n" "$@"); }
 
@@ -793,12 +800,12 @@ cmd_rise() {
   until mkdir "$lk" 2>/dev/null; do sleep 0.1; tries=$((tries + 1)); [ $tries -gt 100 ] && rmdir "$lk" 2>/dev/null; done
   [ -e "$dir" ] && { rmdir "$lk" 2>/dev/null; die "'$name' already exists. Burn it first: picasso burn $name"; }
   port="$(next_port)"; mkdir -p "$dir"
-  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=\n' "$type" "$port" "$token" > "$dir/.picasso"
+  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=\nUSER=%s\nPASS=%s\n' "$type" "$port" "$token" "$ADMIN_USER" "$ADMIN_PASS" > "$dir/.picasso"
   echo "$$" > "$dir/.building"   # lets the window show "building" for a rise started here
   rmdir "$lk" 2>/dev/null
   ui_step "Setting up the address" 2
   setup_domains && host="$name.$DOMAIN"
-  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=%s\n' "$type" "$port" "$token" "$host" > "$dir/.picasso"
+  printf 'TYPE=%s\nPORT=%s\nTOKEN=%s\nHOST=%s\nUSER=%s\nPASS=%s\n' "$type" "$port" "$token" "$host" "$ADMIN_USER" "$ADMIN_PASS" > "$dir/.picasso"
   [ -d "$zips" ] || echo "!! Folder not found: $zips — product zips can't be picked up"
   mkdir -p "$dir/zips"   # only the chosen builds are copied here; the container sees just this folder
   printf 'PORT=%s\nSITE_NAME=%s\nZIPS=%s\n' "$port" "$name" "$dir/zips" > "$dir/.env"
@@ -1473,7 +1480,7 @@ PHP
 shop_part() {  # name script part -> runs one part of a store script in the WP-CLI container
   local seed=1 orders=1; [ "$NOSEED" = 1 ] && seed=0 && orders=0; [ "$NOORDERS" = 1 ] && orders=0
   dc "$1" run --rm -T -e PICASSO_PART="$3" -e PICASSO_SEED=$seed -e PICASSO_ORDERS=$orders -e PICASSO_SAMPLE_DATA="$SAMPLE_DATA" \
-    cli wp eval-file "/zips/$2" --user="$ADMIN_USER"
+    cli wp eval-file "/zips/$2" --user="$(site_user "$1")"
 }
 
 shop_active() { dc "$1" run --rm -T cli wp plugin list --status=active --field=name | tr -d '\r'; }
@@ -1542,7 +1549,7 @@ class PlgSystemPicassologin extends CMSPlugin
 }
 P
 )"
-  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$ADMIN_USER}"; php="${php//__PASS__/$ADMIN_PASS}"
+  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$(site_user "$name")}"; php="${php//__PASS__/$(site_pass "$name")}"
   printf '%s\n' "$xml" | dc "$name" exec -T web sh -c "mkdir -p $d && cat > $d/picassologin.xml" || return 1
   printf '%s\n' "$php" | dc "$name" exec -T web sh -c "cat > $d/picassologin.php && chown -R www-data:www-data $d" || return 1
   dc "$name" exec -T -u www-data web php cli/joomla.php extension:discover >/dev/null 2>&1
@@ -1567,7 +1574,7 @@ add_action('init', function () {
 });
 P
 )"
-  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$ADMIN_USER}"
+  php="${php//__TOKEN__/$tok}"; php="${php//__USER__/$(site_user "$name")}"
   printf '%s\n' "$php" | dc "$name" exec -T web sh -c "mkdir -p $d && cat > $d/picasso-login.php && chown -R www-data:www-data $d"
 }
 
@@ -1636,15 +1643,37 @@ cmd_sleep() {
   echo "  😴 '$1' is asleep. Nothing was deleted; start it with: picasso start $1"; echo; cmd_roll
 }
 
+port_owner() { local o; o="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')"; echo "${o:-another app}"; }
+wake_port() {  # name -> 0 when the site's saved port was taken by something else and the site moved to a free one
+  local n="$1" p new d; p="$(site_get "$n" PORT)"; d="$(site_dir "$n")"
+  [ -n "$p" ] || return 1
+  lsof -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 || return 1
+  [ -n "$(docker ps -q --filter "label=com.docker.compose.project=picasso-$n" --filter "status=running" 2>/dev/null)" ] && return 1   # it is this site itself
+  new="$(next_port)"
+  sed -i.bak "s/^PORT=.*/PORT=$new/" "$d/.picasso" "$d/.env" 2>/dev/null || return 1
+  rm -f "$d/.picasso.bak" "$d/.env.bak"
+  echo "→ Port $p is used by $(port_owner "$p"); $n now uses $new"
+}
+
 cmd_wake() {
   [ $# -ge 1 ] || die "Usage: picasso start <name>"; need_site "$1"
   ui_begin "Waking $1" 8 "$1"
   ui_step "Checking Docker" 1; ensure_docker
-  ui_step "Starting the address router" 2; [ -n "$(site_get "$1" HOST)" ] && router_sync
-  ui_step "Starting $1" 4; dc "$1" start || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }
+  local moved=0 blocked=""
+  ui_step "Starting the address router" 2
+  if [ -n "$(site_get "$1" HOST)" ] && ! router_sync; then blocked="$(site_get "$1" HOST) can't open: port 80 is used by $(port_owner 80). Quit it, then wake $1 again."; echo "!! $blocked"; fi
+  ui_step "Starting $1" 4
+  wake_port "$1" && moved=1
+  if [ $moved = 1 ]; then dc "$1" up -d || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }
+  else dc "$1" start || dc "$1" up -d || { ui_end fail; die "Couldn't start '$1'. See $(ui_short_log)"; }; fi
+  # WordPress remembers its own address: tell it about the new port (sites with a .picasso address don't use the port)
+  if [ $moved = 1 ] && [ -z "$(site_get "$1" HOST)" ] && [ "$(site_get "$1" TYPE)" = wordpress ]; then
+    dc "$1" run --rm -T cli wp option update home "$(site_url "$1")" >/dev/null 2>&1; dc "$1" run --rm -T cli wp option update siteurl "$(site_url "$1")" >/dev/null 2>&1
+  fi
   site_autostart "$1"
   ui_step "Opening the site" 1; open_site "$1"
   ui_end ok
+  [ -n "$blocked" ] && echo "  ! $blocked"
   echo "  ${C_GREEN}●$C_OFF '$1' is awake → $(site_url "$1")"; echo; cmd_roll
 }
 
@@ -1675,8 +1704,8 @@ cmd_peek() {
   local type; type="$(site_get "$1" TYPE)"
   echo "$(site_url "$1")   (backup: http://localhost:$(site_get "$1" PORT))"
   case "$type" in
-    joomla)    echo "admin: /administrator  ($ADMIN_USER / $ADMIN_PASS)" ;;
-    wordpress) echo "admin: /wp-admin  ($ADMIN_USER / $ADMIN_PASS)" ;;
+    joomla)    echo "admin: /administrator  ($(site_user "$1") / $(site_pass "$1"))" ;;
+    wordpress) echo "admin: /wp-admin  ($(site_user "$1") / $(site_pass "$1"))" ;;
   esac
   open_site "$1"
 }
@@ -1952,7 +1981,9 @@ cmd_config() {
     grep -v "^$k=" "$CONFIG" > "$CONFIG.tmp" || true; mv "$CONFIG.tmp" "$CONFIG"; echo "✓ $k is back to its default."; return
   fi
   [ $# -ge 2 ] || die "Usage: picasso config $k <value>   (or --reset)"
-  v="$2"; cfg_ok "$k" "$v" || die "That value can only use letters, digits and . _ @ # : / + % ~ -"
+  v="$2"
+  [ "$k" = ADMIN_PASS ] && [ ${#v} -lt 12 ] && die "The password needs at least 12 characters."
+  cfg_ok "$k" "$v" || die "That value can only use letters, digits and . _ @ # : / + % ~ -"
   grep -v "^$k=" "$CONFIG" > "$CONFIG.tmp" || true; printf '%s=%s\n' "$k" "$v" >> "$CONFIG.tmp"; mv "$CONFIG.tmp" "$CONFIG"
   echo "✓ $k saved."
 }

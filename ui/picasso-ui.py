@@ -122,7 +122,7 @@ def read_config():
         with open(os.path.join(PH, "config")) as f:
             for line in f:
                 k, _, v = line.rstrip("\r\n").partition("=")
-                if k in CONFIG_KEYS and CONFIG_VALUE.match(v):
+                if k in CONFIG_KEYS and CONFIG_VALUE.match(v.replace(" ", "") if k == "ZIPS_DEFAULT" else v):
                     out[k] = v
     except OSError:
         pass
@@ -133,7 +133,9 @@ def set_config(key, value, reset):
     keys = CONFIG_KEYS if key == "all" else (key,)
     if key != "all" and key not in CONFIG_KEYS:
         return 400, {"error": "Not a setting."}
-    if not reset and not CONFIG_VALUE.match(value or ""):
+    if not reset and key == "ADMIN_PASS" and len(value) < 12:
+        return 400, {"error": "The password needs at least 12 characters."}
+    if not reset and not CONFIG_VALUE.match((value or "").replace(" ", "") if key == "ZIPS_DEFAULT" else (value or "")):
         return 400, {"error": "Use letters, digits and . _ @ # : / + % ~ - only."}
     for k in keys:
         rc, out = run([BIN, "config", k] + (["--reset"] if reset else [value]), timeout=20)
@@ -486,12 +488,22 @@ def restart_self():
 
 def run_quick(name, action):
     cmd = [BIN, action, name] + (["-y"] if action == "burn" else [])
+    # A background update check uses the site's database; stopping or removing the site under it would start it back up half-way.
+    for _ in range(180):
+        with state_lock:
+            if (plugs.get(name) or {}).get("status") not in ("checking", "updating"):
+                break
+        time.sleep(0.5)
     job = Job(action, name, cmd)
     rc = start_process(job)
     with state_lock:
         quick.pop(name, None)
         if rc != 0:
             quick_errors[name] = (error_from_tail(job.tail) or "That didn't work. Try again.", time.time())
+        else:  # it worked, with something the person should know (for example: port 80 is taken, so the .picasso address won't open)
+            note = next((str(l)[3:].strip() for l in reversed(list(job.tail)) if str(l).startswith("!! ")), "")
+            if note:
+                quick_errors[name] = (note[:200], time.time())
         _docker_cache["t"] = 0.0
 
 
